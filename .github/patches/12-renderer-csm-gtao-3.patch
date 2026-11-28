@@ -1,0 +1,307 @@
+diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
+--- a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
++++ b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
+@@ -671,20 +838,237 @@
+                 )
+             ) continue
+             val world = worldMatrixCache[obj.id] ?: continue
+-            Matrix.multiplyMM(lightMvp, 0, lightSpaceMatrix, 0, world, 0)
++            Matrix.multiplyMM(lightMvp, 0, lightSpace, 0, world, 0)
+             GLES30.glUniformMatrix4fv(mvpLoc, 1, false, lightMvp, 0)
+             drawObjectGeometry(obj)
+         }
+         if (playing) {
+             val playerWorld = Math3D.composeMatrix(Vec3(playerPos[0], playerPos[1] + 0.72f, playerPos[2]), Vec3(), Vec3(1f, 1f, 1f))
+-            Matrix.multiplyMM(lightMvp, 0, lightSpaceMatrix, 0, playerWorld, 0)
++            Matrix.multiplyMM(lightMvp, 0, lightSpace, 0, playerWorld, 0)
+             GLES30.glUniformMatrix4fv(mvpLoc, 1, false, lightMvp, 0)
+             capsuleMesh?.draw()
+         }
+-
+-        GLES30.glCullFace(GLES30.GL_BACK)
++    }
++
++    private fun renderCsmShadowPasses(settings: RenderSettings, liveObjects: List<SceneObject>, sunDir: FloatArray) {
++        val prog = shadowProgram ?: return
++        val fbos = csmShadowFbos ?: return
++
++        activeCascadeCount = if (settings.quality == RenderQuality.PERFORMANCE) 2 else 3
++        activeCsmSize = when (settings.quality) {
++            RenderQuality.PERFORMANCE, RenderQuality.BALANCED -> 1024
++            RenderQuality.HIGH -> 1536
++            RenderQuality.ULTRA, RenderQuality.EXTREME -> 2048
++        }
++        val extents = if (activeCascadeCount == 2) {
++            floatArrayOf(8.5f, 34f, 64f)
++        } else {
++            floatArrayOf(7.0f, 22f, 60f)
++        }
++
++        val clampedSun = floatArrayOf(sunDir[0], max(sunDir[1], 0.16f), sunDir[2]).also { Math3D.normalize3(it) }
++        val up = if (abs(clampedSun[1]) > 0.98f) floatArrayOf(0f, 0f, 1f) else floatArrayOf(0f, 1f, 0f)
++        val rotView = FloatArray(16)
++        Matrix.setLookAtM(
++            rotView, 0,
++            0f, 0f, 0f,
++            -clampedSun[0], -clampedSun[1], -clampedSun[2],
++            up[0], up[1], up[2]
++        )
++        val invRot = FloatArray(16)
++        Matrix.transposeM(invRot, 0, rotView, 0)
++        val focusLight = FloatArray(4)
++        Matrix.multiplyMV(focusLight, 0, rotView, 0, floatArrayOf(camTarget[0], camTarget[1], camTarget[2], 1f), 0)
++
++        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
++        GLES30.glDepthMask(true)
++        GLES30.glDisable(GLES30.GL_CULL_FACE)
++        prog.use()
++        val mvpLoc = prog.loc("uLightMVP")
++
++        val lightView = FloatArray(16)
++        val lightProj = FloatArray(16)
++        val snappedWorld = FloatArray(4)
++
++        for (c in 0 until activeCascadeCount) {
++            val fbo = fbos[c]
++            fbo.ensureSize(activeCsmSize)
++            val extent = extents[c]
++            val texelWorld = (2f * extent) / activeCsmSize.toFloat()
++            csmTexelWorld[c] = texelWorld
++
++            // Texel-grid snapping prevents shadow shimmer during camera movement
++            val sx = floor(focusLight[0] / texelWorld) * texelWorld
++            val sy = floor(focusLight[1] / texelWorld) * texelWorld
++            Matrix.multiplyMV(snappedWorld, 0, invRot, 0, floatArrayOf(sx, sy, focusLight[2], 1f), 0)
++
++            val eyeX = snappedWorld[0] + clampedSun[0] * 75f
++            val eyeY = snappedWorld[1] + clampedSun[1] * 75f
++            val eyeZ = snappedWorld[2] + clampedSun[2] * 75f
++            Matrix.setLookAtM(lightView, 0, eyeX, eyeY, eyeZ, snappedWorld[0], snappedWorld[1], snappedWorld[2], up[0], up[1], up[2])
++            Matrix.orthoM(lightProj, 0, -extent, extent, -extent, extent, 1f, 150f)
++            Matrix.multiplyMM(csmMatrices[c], 0, lightProj, 0, lightView, 0)
++
++            fbo.bind()
++            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
++            renderShadowCasters(prog, mvpLoc, csmMatrices[c], liveObjects)
++        }
++        fbos[0].unbind(viewportW, viewportH)
++    }
++
++    private fun renderSpotShadowPasses(
++        settings: RenderSettings,
++        liveObjects: List<SceneObject>,
++        localLights: List<SceneObject>
++    ) {
++        activeSpotShadowCount = 0
++        activeSpotLightIndices[0] = -1
++        activeSpotLightIndices[1] = -1
++        if (settings.quality != RenderQuality.HIGH &&
++            settings.quality != RenderQuality.ULTRA &&
++            settings.quality != RenderQuality.EXTREME
++        ) return
++
++        val prog = shadowProgram ?: return
++        val fbos = spotShadowFbos ?: return
++        activeSpotSize = if (settings.quality == RenderQuality.HIGH) 512 else 1024
++
++        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
++        GLES30.glDepthMask(true)
++        GLES30.glDisable(GLES30.GL_CULL_FACE)
++        prog.use()
++        val mvpLoc = prog.loc("uLightMVP")
++        val spotView = FloatArray(16)
++        val spotProj = FloatArray(16)
++
++        for ((idx, light) in localLights.withIndex()) {
++            if (activeSpotShadowCount >= 2) break
++            if (light.lightType != LightType.SPOT) continue
++            val lw = worldMatrixCache[light.id] ?: continue
++            val lPos = floatArrayOf(lw[12], lw[13], lw[14])
++            val downDir = FloatArray(4)
++            Matrix.multiplyMV(downDir, 0, lw, 0, floatArrayOf(0f, -1f, 0f, 0f), 0)
++            val d3 = floatArrayOf(downDir[0], downDir[1], downDir[2]).also { Math3D.normalize3(it) }
++            val upSpot = if (abs(d3[1]) > 0.98f) floatArrayOf(0f, 0f, 1f) else floatArrayOf(0f, 1f, 0f)
++            val fovDeg = ((light.lightAngle ?: 38f) * 2.15f).coerceIn(15f, 150f)
++            val far = (light.lightDistance ?: 18f).coerceIn(2f, 120f)
++
++            Matrix.setLookAtM(
++                spotView, 0,
++                lPos[0], lPos[1], lPos[2],
++                lPos[0] + d3[0], lPos[1] + d3[1], lPos[2] + d3[2],
++                upSpot[0], upSpot[1], upSpot[2]
++            )
++            Matrix.perspectiveM(spotProj, 0, fovDeg, 1f, 0.25f, far)
++            val slot = activeSpotShadowCount
++            Matrix.multiplyMM(spotMatrices[slot], 0, spotProj, 0, spotView, 0)
++
++            val fbo = fbos[slot]
++            fbo.ensureSize(activeSpotSize)
++            fbo.bind()
++            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
++            renderShadowCasters(prog, mvpLoc, spotMatrices[slot], liveObjects)
++
++            activeSpotLightIndices[slot] = idx
++            activeSpotShadowCount++
++        }
++        if (activeSpotShadowCount > 0) {
++            fbos[0].unbind(viewportW, viewportH)
++        }
++    }
++
++    private fun renderDepthNormalPrePass(
++        liveObjects: List<SceneObject>,
++        liveAssets: List<ProjectAsset>
++    ): Boolean {
++        val prog = depthNormalProgram ?: return false
++        val fbo = depthNormalFbo ?: return false
++        val halfW = (viewportW / 2).coerceAtLeast(64)
++        val halfH = (viewportH / 2).coerceAtLeast(64)
++        fbo.ensureSize(halfW, halfH)
++        if (!fbo.isComplete) return false
++
++        fbo.bind()
++        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
++        GLES30.glDepthMask(true)
++        GLES30.glDisable(GLES30.GL_CULL_FACE)
++        GLES30.glDisable(GLES30.GL_BLEND)
++        GLES30.glClearColor(0.5f, 0.5f, 1.0f, 0.0f)
++        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
++
++        prog.use()
++        GLES30.glUniformMatrix4fv(prog.loc("uViewProj"), 1, false, viewProjMatrix, 0)
++        val modelLoc = prog.loc("uModel")
++        val glossLoc = prog.loc("uGlossiness")
++
++        for (obj in liveObjects) {
++            if (!obj.visible || obj.type in setOf(
++                    ObjectKind.GROUP, ObjectKind.LIGHT, ObjectKind.UI_ELEMENT,
++                    ObjectKind.EFFECT, ObjectKind.AUDIO_SOURCE, ObjectKind.AUDIO_LISTENER
++                )
++            ) continue
++            val world = worldMatrixCache[obj.id] ?: continue
++            GLES30.glUniformMatrix4fv(modelLoc, 1, false, world, 0)
++            if (obj.type == ObjectKind.MODEL) {
++                val parts = getOrLoadModelParts(obj.assetId, liveAssets)
++                for (p in parts) {
++                    val rough = (obj.roughness ?: p.roughnessFactor).coerceIn(0.05f, 1f)
++                    GLES30.glUniform1f(glossLoc, 1f - rough)
++                    p.mesh.draw()
++                }
++            } else {
++                val rough = (obj.roughness ?: 0.72f).coerceIn(0.05f, 1f)
++                GLES30.glUniform1f(glossLoc, 1f - rough)
++                drawObjectGeometry(obj)
++            }
++        }
++        if (playing) {
++            val playerWorld = Math3D.composeMatrix(Vec3(playerPos[0], playerPos[1] + 0.72f, playerPos[2]), Vec3(), Vec3(1f, 1f, 1f))
++            GLES30.glUniformMatrix4fv(modelLoc, 1, false, playerWorld, 0)
++            GLES30.glUniform1f(glossLoc, 0.28f)
++            capsuleMesh?.draw()
++        }
++
+         fbo.unbind(viewportW, viewportH)
++        return true
++    }
++
++    private fun renderGtaoPass(): Boolean {
++        val prog = gtaoProgram ?: return false
++        val dnFbo = depthNormalFbo ?: return false
++        val aoFbo = gtaoFbo ?: return false
++        val quad = fullscreenQuad ?: return false
++        aoFbo.ensureSize(dnFbo.width, dnFbo.height)
++        if (!aoFbo.isComplete) return false
++
++        aoFbo.bind()
++        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
++        GLES30.glDepthMask(false)
++        GLES30.glDisable(GLES30.GL_CULL_FACE)
++        GLES30.glDisable(GLES30.GL_BLEND)
++        GLES30.glClearColor(1f, 1f, 1f, 1f)
++        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
++
++        prog.use()
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dnFbo.depthTexId)
++        GLES30.glUniform1i(prog.loc("uSceneDepthTex"), 0)
++
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dnFbo.normalTexId)
++        GLES30.glUniform1i(prog.loc("uSceneNormalTex"), 1)
++
++        GLES30.glUniformMatrix4fv(prog.loc("uInvViewProj"), 1, false, invViewProjMatrix, 0)
++        GLES30.glUniformMatrix4fv(prog.loc("uViewProj"), 1, false, viewProjMatrix, 0)
++        GLES30.glUniform3fv(prog.loc("uCameraPos"), 1, camPos, 0)
++        GLES30.glUniform2f(prog.loc("uTexelSize"), 1f / dnFbo.width.toFloat(), 1f / dnFbo.height.toFloat())
++        quad.draw()
++
++        aoFbo.unbind(viewportW, viewportH)
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
++        GLES30.glDepthMask(true)
++        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
++        return true
++    }
+ 
+     private fun renderNubisAndTemporalClouds(
+@@ -704,6 +1088,9 @@
+         val histA = cloudHistoryFboA ?: return 0
+         val histB = cloudHistoryFboB ?: return 0
+ 
++        if (lowFbo.width != cloudW || lowFbo.height != cloudH) {
++            hasValidCloudHistory = false
++        }
+         lowFbo.ensureSize(cloudW, cloudH)
+         histA.ensureSize(cloudW, cloudH)
+         histB.ensureSize(cloudW, cloudH)
+@@ -716,7 +1103,7 @@
+         GLES30.glDisable(GLES30.GL_CULL_FACE)
+         GLES30.glDisable(GLES30.GL_BLEND)
+ 
+-        // Pass 1: Low-res Nubis Raymarch + Voxel SDF + God Rays
++        // Pass 1: Low-res Checkerboard Nubis Raymarch + Voxel SDF + God Rays
+         lowFbo.bind()
+         GLES30.glClearColor(0f, 0f, 0f, 0f)
+         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+@@ -744,13 +1131,14 @@
+         GLES30.glUniform1f(rayProg.loc("uMieScale"), settings.atmosphereMie)
+         GLES30.glUniform1i(rayProg.loc("uCloudType"), env.cloudType)
+ 
+-        val steps = when (settings.quality) {
+-            RenderQuality.PERFORMANCE -> 24
+-            RenderQuality.BALANCED -> 32
+-            RenderQuality.HIGH -> 40
+-            RenderQuality.ULTRA -> 48
+-            RenderQuality.EXTREME -> 56
+-        }
++        val profileSteps = when (settings.quality) {
++            RenderQuality.PERFORMANCE -> 18
++            RenderQuality.BALANCED -> 26
++            RenderQuality.HIGH -> 36
++            RenderQuality.ULTRA -> 44
++            RenderQuality.EXTREME -> 54
++        }
++        val steps = if (settings.cloudSteps > 0) settings.cloudSteps.coerceIn(12, 64) else profileSteps
+         val lightSteps = when (settings.quality) {
+             RenderQuality.PERFORMANCE -> 1
+             RenderQuality.BALANCED -> 2
+@@ -758,10 +1146,13 @@
+             RenderQuality.ULTRA -> 3
+             RenderQuality.EXTREME -> 4
+         }
++        val checkerboardFlag = if (settings.checkerboardClouds) 1 else 0
++        val frameMod = frameCounter % 64
+         GLES30.glUniform1i(rayProg.loc("uSteps"), steps)
+         GLES30.glUniform1i(rayProg.loc("uLightSteps"), lightSteps)
+         GLES30.glUniform1i(rayProg.loc("uGodRaysEnabled"), if (settings.godRays) 1 else 0)
+-        GLES30.glUniform1i(rayProg.loc("uFrameMod"), frameCounter % 64)
++        GLES30.glUniform1i(rayProg.loc("uFrameMod"), frameMod)
++        GLES30.glUniform1i(rayProg.loc("uCheckerboard"), checkerboardFlag)
+         GLES30.glUniform1f(rayProg.loc("uNoiseReady"), if (cloudTexturesReady) 1f else 0f)
+         GLES30.glUniform1f(rayProg.loc("uVoxelReady"), if (nubisSystem.voxelGridTexId != 0) 1f else 0f)
+ 
+@@ -792,7 +1183,7 @@
+ 
+         quad.draw()
+ 
+-        // Pass 2: Temporal Reprojection TAA ping-pong
++        // Pass 2: Spatial-Temporal Checkerboard + TAA Reprojection ping-pong
