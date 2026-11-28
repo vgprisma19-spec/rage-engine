@@ -33,5 +33,3 @@ diff --git a/app/src/main/java/com/example/ui/ProjectAndCreatePanels.kt b/app/sr
 +        }
 +    )
 +    RageCheckField("Checkerboard 1/4 res (mobile)", rs.checkerboardClouds, { v -> viewModel.updateRenderSettings { it.copy(checkerboardClouds = v) } })
-     RageSliderField(String.format(Locale.US, "Precipitação · %.0f%%", rs.precipitation * 100f), rs.precipitation, 0f..1f, { v -> viewModel.updateRenderSettings { it.copy(precipitation = v) } })
-     RageSliderField(String.format(Locale.US, "Vento X · %.2f", rs.windX), rs.windX, -2.5f..2.5f, { v -> viewModel.updateRenderSettings { it.copy(windZ = v) } })
