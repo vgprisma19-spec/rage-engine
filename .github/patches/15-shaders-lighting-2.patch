@@ -188,7 +188,7 @@ diff --git a/app/src/main/java/com/example/engine3d/RageShaders.kt b/app/src/mai
  
  uniform float uCloudTime;
  uniform float uCloudCoverage;
-@@ -694,28 +894,163 @@
+@@ -694,31 +894,163 @@
  in vec3 vWorldPos;
  in vec3 vWorldNormal;
  in vec2 vTexCoord;
