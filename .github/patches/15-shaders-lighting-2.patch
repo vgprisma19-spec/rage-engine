@@ -1,0 +1,372 @@
+diff --git a/app/src/main/java/com/example/engine3d/RageShaders.kt b/app/src/main/java/com/example/engine3d/RageShaders.kt
+--- a/app/src/main/java/com/example/engine3d/RageShaders.kt
++++ b/app/src/main/java/com/example/engine3d/RageShaders.kt
+@@ -603,6 +669,102 @@
+ }
+ """
+ 
++    const val DEPTH_NORMAL_VERTEX = """#version 300 es
++layout(location = 0) in vec3 aPosition;
++layout(location = 1) in vec3 aNormal;
++uniform mat4 uModel;
++uniform mat4 uViewProj;
++out vec3 vWorldNormal;
++void main() {
++    vec4 worldPos = uModel * vec4(aPosition, 1.0);
++    vWorldNormal = normalize(mat3(transpose(inverse(uModel))) * aNormal);
++    gl_Position = uViewProj * worldPos;
++}
++"""
++
++    const val DEPTH_NORMAL_FRAGMENT = """#version 300 es
++precision mediump float;
++uniform float uGlossiness;
++in vec3 vWorldNormal;
++out vec4 fragColor;
++void main() {
++    vec3 n = normalize(vWorldNormal);
++    fragColor = vec4(n * 0.5 + 0.5, clamp(uGlossiness, 0.02, 1.0));
++}
++"""
++
++    const val GTAO_FRAGMENT = """#version 300 es
++precision highp float;
++
++uniform sampler2D uSceneDepthTex;
++uniform sampler2D uSceneNormalTex;
++uniform mat4 uInvViewProj;
++uniform mat4 uViewProj;
++uniform vec3 uCameraPos;
++uniform vec2 uTexelSize;
++
++in vec2 vUv;
++out vec4 fragColor;
++
++vec3 worldPosFromDepth(vec2 uv, float depth) {
++    vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
++    vec4 wp = uInvViewProj * ndc;
++    return wp.xyz / max(abs(wp.w), 0.0001);
++}
++
++float ign(vec2 p) {
++    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
++}
++
++void main() {
++    float centerDepth = texture(uSceneDepthTex, vUv).r;
++    if (centerDepth >= 0.9995) {
++        fragColor = vec4(1.0);
++        return;
++    }
++    vec4 normSample = texture(uSceneNormalTex, vUv);
++    if (normSample.a < 0.01) {
++        fragColor = vec4(1.0);
++        return;
++    }
++
++    vec3 P = worldPosFromDepth(vUv, centerDepth);
++    vec3 N = normalize(normSample.xyz * 2.0 - 1.0);
++    float camDist = length(P - uCameraPos);
++    float radiusWorld = clamp(0.45 + camDist * 0.05, 0.45, 2.2);
++
++    float angleJitter = ign(gl_FragCoord.xy) * 6.2831853;
++    float occ = 0.0;
++    float weightSum = 0.0;
++
++    // 4 interleaved directions x 3 horizon steps (12 taps at half-res)
++    for (int d = 0; d < 4; d++) {
++        float ang = angleJitter + float(d) * 1.5707963;
++        vec2 dir = vec2(cos(ang), sin(ang));
++        float maxSin = 0.0;
++        for (int s = 1; s <= 3; s++) {
++            float frac = float(s) / 3.0;
++            vec2 stepUv = vUv + dir * uTexelSize * (3.5 + frac * 14.0);
++            if (stepUv.x < 0.002 || stepUv.x > 0.998 || stepUv.y < 0.002 || stepUv.y > 0.998) continue;
++            float sd = texture(uSceneDepthTex, stepUv).r;
++            if (sd >= 0.9995) continue;
++            vec3 sp = worldPosFromDepth(stepUv, sd);
++            vec3 delta = sp - P;
++            float dist = length(delta);
++            if (dist < 0.015 || dist > radiusWorld * 1.6) continue;
++            float cosHorizon = dot(delta / dist, N);
++            float falloff = 1.0 - smoothstep(radiusWorld * 0.45, radiusWorld * 1.6, dist);
++            maxSin = max(maxSin, clamp(cosHorizon - 0.08, 0.0, 1.0) * falloff);
++        }
++        occ += maxSin;
++        weightSum += 1.0;
++    }
++
++    float ao = 1.0 - clamp((occ / max(weightSum, 1.0)) * 1.15, 0.0, 0.78);
++    fragColor = vec4(ao, ao, ao, 1.0);
++}
++"""
++
+     const val PBR_VERTEX = """#version 300 es
+ layout(location = 0) in vec3 aPosition;
+ layout(location = 1) in vec3 aNormal;
+@@ -610,29 +772,29 @@
+ 
+ uniform mat4 uModel;
+ uniform mat4 uViewProj;
+-uniform mat4 uLightSpaceMatrix;
+ 
+ out vec3 vWorldPos;
+ out vec3 vWorldNormal;
+ out vec2 vTexCoord;
+-out vec4 vLightSpacePos;
+ 
+ void main() {
+     vec4 worldPos = uModel * vec4(aPosition, 1.0);
+     vWorldPos = worldPos.xyz;
+     vWorldNormal = normalize(mat3(transpose(inverse(uModel))) * aNormal);
+     vTexCoord = aTexCoord;
+-    vLightSpacePos = uLightSpaceMatrix * worldPos;
+     gl_Position = uViewProj * worldPos;
+ }
+ """
+ 
+     const val PBR_FRAGMENT = """#version 300 es
+ precision highp float;
++precision highp sampler2DShadow;
+ 
+ #define MAX_LOCAL_LIGHTS 4
+ 
+ uniform vec3 uCameraPos;
++uniform vec2 uViewportSize;
++uniform mat4 uViewProj;
+ uniform vec3 uBaseColor;
+ uniform float uRoughness;
+ uniform float uMetalness;
+@@ -659,10 +821,48 @@
+ uniform float uAmbientIntensity;
+ uniform float uEnvIntensity;
+ uniform float uExposure;
+-
++uniform int uOutputLinearHdr;
++
++// L1 Spherical Harmonics GI Probe (baked across time-of-day + dynamic sky/ground bounce)
++uniform vec3 uSh0;
++uniform vec3 uSh1X;
++uniform vec3 uSh1Y;
++uniform vec3 uSh1Z;
++
++// Box-projected Prefiltered Environment Cubemap
++uniform samplerCube uEnvCubemap;
++uniform int uHasEnvCubemap;
++uniform vec3 uProbeCenter;
++uniform vec3 uProbeBoxMin;
++uniform vec3 uProbeBoxMax;
++
++// Cascaded Shadow Maps (2-3 cascades) with hardware sampler2DShadow PCF
+ uniform int uShadowsEnabled;
+-uniform sampler2D uShadowMap;
++uniform int uCascadeCount;
++uniform mat4 uLightSpaceMatrix0;
++uniform mat4 uLightSpaceMatrix1;
++uniform mat4 uLightSpaceMatrix2;
++uniform vec3 uCascadeTexelWorld;
+ uniform float uShadowMapSize;
++uniform sampler2DShadow uShadowMap0;
++uniform sampler2DShadow uShadowMap1;
++uniform sampler2DShadow uShadowMap2;
++
++// Spot Light Shadows (up to 2 on High+)
++uniform int uSpotShadowCount;
++uniform int uSpotShadowLightIdx0;
++uniform int uSpotShadowLightIdx1;
++uniform mat4 uSpotShadowMatrix0;
++uniform mat4 uSpotShadowMatrix1;
++uniform float uSpotShadowMapSize;
++uniform sampler2DShadow uSpotShadowMap0;
++uniform sampler2DShadow uSpotShadowMap1;
++
++// Screen-space Contact Shadows & Half-res GTAO
++uniform int uContactShadowsEnabled;
++uniform int uGtaoEnabled;
++uniform sampler2D uSceneDepthTex;
++uniform sampler2D uGtaoTex;
+ 
+ uniform float uCloudTime;
+ uniform float uCloudCoverage;
+@@ -694,28 +894,163 @@
+ in vec3 vWorldPos;
+ in vec3 vWorldNormal;
+ in vec2 vTexCoord;
+-in vec4 vLightSpacePos;
+ 
+ out vec4 fragColor;
+ 
+-float computeShadowFactor(vec4 lightSpacePos, vec3 normal, vec3 sunDir) {
++float interleavedGradientNoise(vec2 screenPos) {
++    return fract(52.9829189 * fract(dot(screenPos, vec2(0.06711056, 0.00583715))));
++}
++
++vec2 vogelDiskSample(int sampleIdx, int totalSamples, float phi) {
++    float goldenAngle = 2.39996323;
++    float r = sqrt((float(sampleIdx) + 0.5) / float(totalSamples));
++    float theta = float(sampleIdx) * goldenAngle + phi;
++    return vec2(r * cos(theta), r * sin(theta));
++}
++
++float sampleShadowPcf0(vec3 proj, float filterRadiusTexels, float phi) {
++    float texel = 1.0 / max(uShadowMapSize, 256.0);
++    float sum = 0.0;
++    for (int i = 0; i < 12; i++) {
++        vec2 off = vogelDiskSample(i, 12, phi) * filterRadiusTexels * texel;
++        sum += texture(uShadowMap0, vec3(clamp(proj.xy + off, vec2(0.001), vec2(0.999)), clamp(proj.z, 0.0, 1.0)));
++    }
++    return sum / 12.0;
++}
++
++float sampleShadowPcf1(vec3 proj, float filterRadiusTexels, float phi) {
++    float texel = 1.0 / max(uShadowMapSize, 256.0);
++    float sum = 0.0;
++    for (int i = 0; i < 8; i++) {
++        vec2 off = vogelDiskSample(i, 8, phi) * filterRadiusTexels * texel;
++        sum += texture(uShadowMap1, vec3(clamp(proj.xy + off, vec2(0.001), vec2(0.999)), clamp(proj.z, 0.0, 1.0)));
++    }
++    return sum / 8.0;
++}
++
++float sampleShadowPcf2(vec3 proj, float filterRadiusTexels, float phi) {
++    float texel = 1.0 / max(uShadowMapSize, 256.0);
++    float sum = 0.0;
++    for (int i = 0; i < 4; i++) {
++        vec2 off = vogelDiskSample(i, 4, phi) * filterRadiusTexels * texel;
++        sum += texture(uShadowMap2, vec3(clamp(proj.xy + off, vec2(0.001), vec2(0.999)), clamp(proj.z, 0.0, 1.0)));
++    }
++    return sum / 4.0;
++}
++
++vec3 projectCascade(mat4 lightMat, vec3 worldPos, vec3 geomN, float texelWorld, float NdotL) {
++    // Normal-offset bias shifts along surface normal in world space proportional to texel footprint
++    float normalScale = texelWorld * mix(1.85, 0.45, NdotL);
++    vec4 ls = lightMat * vec4(worldPos + geomN * normalScale, 1.0);
++    vec3 ndc = ls.xyz / max(ls.w, 0.0001);
++    return ndc * 0.5 + 0.5;
++}
++
++bool inCascadeBounds(vec3 proj) {
++    return proj.x > 0.015 && proj.x < 0.985 && proj.y > 0.015 && proj.y < 0.985 && proj.z > 0.005 && proj.z < 0.995;
++}
++
++float computeCsmShadowFactor(vec3 worldPos, vec3 geomN, vec3 sunDir) {
+     if (uShadowsEnabled == 0) return 1.0;
+-    vec3 projCoords = lightSpacePos.xyz / max(lightSpacePos.w, 0.0001);
+-    projCoords = projCoords * 0.5 + 0.5;
+-    if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
+-        return 1.0;
+-    }
+-    float cosTheta = clamp(dot(normal, sunDir), 0.0, 1.0);
+-    float bias = max(0.0018 * (1.0 - cosTheta), 0.00045);
+-    float texelSize = 1.0 / max(uShadowMapSize, 256.0);
+-    float shadow = 0.0;
+-    for (int x = -1; x <= 1; x++) {
+-        for (int y = -1; y <= 1; y++) {
+-            float closestDepth = texture(uShadowMap, projCoords.xy + vec2(float(x), float(y)) * texelSize).r;
+-            shadow += (projCoords.z - bias > closestDepth) ? 0.0 : 1.0;
++    float NdotL = clamp(dot(geomN, sunDir), 0.0, 1.0);
++    float phi = interleavedGradientNoise(gl_FragCoord.xy) * 6.2831853;
++    float depthBias = max(0.00045 * (1.0 - NdotL), 0.00012);
++
++    vec3 p0 = projectCascade(uLightSpaceMatrix0, worldPos, geomN, uCascadeTexelWorld.x, NdotL);
++    p0.z -= depthBias;
++    if (inCascadeBounds(p0)) {
++        float s0 = sampleShadowPcf0(p0, 2.2, phi);
++        float edgeDist = max(abs(p0.x - 0.5), abs(p0.y - 0.5)) * 2.0;
++        if (edgeDist > 0.80 && uCascadeCount > 1) {
++            vec3 p1 = projectCascade(uLightSpaceMatrix1, worldPos, geomN, uCascadeTexelWorld.y, NdotL);
++            p1.z -= depthBias * 1.4;
++            if (inCascadeBounds(p1)) {
++                float s1 = sampleShadowPcf1(p1, 1.9, phi);
++                return mix(s0, s1, smoothstep(0.80, 0.97, edgeDist));
++            }
+         }
+-    }
+-    return shadow / 9.0;
++        return s0;
++    }
++
++    if (uCascadeCount > 1) {
++        vec3 p1 = projectCascade(uLightSpaceMatrix1, worldPos, geomN, uCascadeTexelWorld.y, NdotL);
++        p1.z -= depthBias * 1.4;
++        if (inCascadeBounds(p1)) {
++            float s1 = sampleShadowPcf1(p1, 1.9, phi);
++            float edgeDist = max(abs(p1.x - 0.5), abs(p1.y - 0.5)) * 2.0;
++            if (edgeDist > 0.82 && uCascadeCount > 2) {
++                vec3 p2 = projectCascade(uLightSpaceMatrix2, worldPos, geomN, uCascadeTexelWorld.z, NdotL);
++                p2.z -= depthBias * 2.0;
++                if (inCascadeBounds(p2)) {
++                    float s2 = sampleShadowPcf2(p2, 1.6, phi);
++                    return mix(s1, s2, smoothstep(0.82, 0.97, edgeDist));
++                }
++            }
++            return s1;
++        }
++    }
++
++    if (uCascadeCount > 2) {
++        vec3 p2 = projectCascade(uLightSpaceMatrix2, worldPos, geomN, uCascadeTexelWorld.z, NdotL);
++        p2.z -= depthBias * 2.0;
++        if (inCascadeBounds(p2)) {
++            return sampleShadowPcf2(p2, 1.6, phi);
++        }
++    }
++    return 1.0;
++}
++
++float computeSpotShadow(int slot, vec3 worldPos, vec3 geomN, vec3 lightDir) {
++    mat4 mat = (slot == 0) ? uSpotShadowMatrix0 : uSpotShadowMatrix1;
++    float NdotL = clamp(dot(geomN, lightDir), 0.0, 1.0);
++    vec4 ls = mat * vec4(worldPos + geomN * mix(0.035, 0.008, NdotL), 1.0);
++    if (ls.w <= 0.001) return 1.0;
++    vec3 proj = (ls.xyz / ls.w) * 0.5 + 0.5;
++    if (!inCascadeBounds(proj)) return 1.0;
++    float refZ = clamp(proj.z - max(0.0008 * (1.0 - NdotL), 0.0002), 0.0, 1.0);
++    float texel = 1.0 / max(uSpotShadowMapSize, 256.0);
++    float phi = interleavedGradientNoise(gl_FragCoord.xy + float(slot) * 19.0) * 6.2831853;
++    float sum = 0.0;
++    for (int i = 0; i < 4; i++) {
++        vec2 off = vogelDiskSample(i, 4, phi) * 1.75 * texel;
++        vec2 uv = clamp(proj.xy + off, vec2(0.001), vec2(0.999));
++        if (slot == 0) {
++            sum += texture(uSpotShadowMap0, vec3(uv, refZ));
++        } else {
++            sum += texture(uSpotShadowMap1, vec3(uv, refZ));
+         }
+     }
+-    return shadow / 9.0;
++    return sum * 0.25;
++}
++
++// Fast Screen-Space Contact Shadows along sunDir
++float computeContactShadow(vec3 worldPos, vec3 geomN, vec3 sunDir) {
++    if (uContactShadowsEnabled == 0) return 1.0;
++    float camDist = length(uCameraPos - worldPos);
++    if (camDist > 42.0) return 1.0;
++    float marchRange = clamp(0.16 + camDist * 0.025, 0.20, 0.68);
++    float jitter = interleavedGradientNoise(gl_FragCoord.xy);
++    float occ = 0.0;
++    vec3 startPos = worldPos + geomN * 0.025;
++    for (int i = 0; i < 6; i++) {
++        float frac = (float(i) + 0.35 + 0.45 * jitter) / 6.0;
++        vec3 sampleWorld = startPos + sunDir * (frac * marchRange);
++        vec4 clip = uViewProj * vec4(sampleWorld, 1.0);
++        if (clip.w <= 0.001) continue;
++        vec3 ndc = clip.xyz / clip.w;
++        vec2 uv = ndc.xy * 0.5 + 0.5;
++        if (uv.x < 0.002 || uv.x > 0.998 || uv.y < 0.002 || uv.y > 0.998) continue;
++        float sampleDepth = ndc.z * 0.5 + 0.5;
++        float sceneDepth = texture(uSceneDepthTex, uv).r;
++        float diff = sampleDepth - sceneDepth;
++        float minBias = 0.00018;
++        float maxThick = 0.0035;
++        if (diff > minBias && diff < maxThick) {
++            occ = max(occ, 1.0 - smoothstep(0.65, 1.0, frac));
++        }
++    }
++    float distFade = 1.0 - smoothstep(26.0, 42.0, camDist);
++    return 1.0 - clamp(occ * 0.85 * distFade, 0.0, 0.85);
+ }
+ 
+ // Project sun ray up to cloud shell base and sample exact Nubis 2D Weather Map for terrain cloud shadows
