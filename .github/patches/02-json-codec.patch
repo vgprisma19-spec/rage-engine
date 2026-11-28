@@ -1,0 +1,29 @@
+diff --git a/app/src/main/java/com/example/data/RageJsonCodec.kt b/app/src/main/java/com/example/data/RageJsonCodec.kt
+--- a/app/src/main/java/com/example/data/RageJsonCodec.kt
++++ b/app/src/main/java/com/example/data/RageJsonCodec.kt
+@@ -328,7 +328,12 @@
+             cloudShadows = if (obj.has("cloudShadows")) obj.optBoolean("cloudShadows", true) else true,
+             precipitation = obj.optDouble("precipitation", 0.08).toFloat().coerceIn(0f, 1f),
+             atmosphereRayleigh = obj.optDouble("atmosphereRayleigh", 1.0).toFloat().coerceIn(0.2f, 2.5f),
+-            atmosphereMie = obj.optDouble("atmosphereMie", 1.0).toFloat().coerceIn(0.1f, 3.0f)
++            atmosphereMie = obj.optDouble("atmosphereMie", 1.0).toFloat().coerceIn(0.1f, 3.0f),
++            cloudSteps = if (obj.has("cloudSteps")) obj.optInt("cloudSteps", 0) else 0,
++            checkerboardClouds = if (obj.has("checkerboardClouds")) obj.optBoolean("checkerboardClouds", true) else true,
++            contactShadows = if (obj.has("contactShadows")) obj.optBoolean("contactShadows", true) else true,
++            gtaoEnabled = if (obj.has("gtaoEnabled")) obj.optBoolean("gtaoEnabled", true) else true,
++            ssrEnabled = if (obj.has("ssrEnabled")) obj.optBoolean("ssrEnabled", true) else true
+         )
+     }
+ 
+@@ -446,6 +451,11 @@
+         put("precipitation", rs.precipitation.toDouble())
+         put("atmosphereRayleigh", rs.atmosphereRayleigh.toDouble())
+         put("atmosphereMie", rs.atmosphereMie.toDouble())
++        put("cloudSteps", rs.cloudSteps)
++        put("checkerboardClouds", rs.checkerboardClouds)
++        put("contactShadows", rs.contactShadows)
++        put("gtaoEnabled", rs.gtaoEnabled)
++        put("ssrEnabled", rs.ssrEnabled)
+     }
+ 
+     private fun JSONObject.optStringOrNull(key: String): String? {
