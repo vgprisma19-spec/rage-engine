@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
+  pull_request:
+    branches: [main, master]
 
 permissions:
   contents: read
@@ -11,56 +13,9 @@ permissions:
 jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Extract base Android project
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive="$GITHUB_WORKSPACE/RAGE-Engine-AI-Studio-GitHub-Actions.zip"
-          test -f "$archive" || { echo "Base project ZIP not found: $archive"; exit 1; }
-          project="$RUNNER_TEMP/rage-project"
-          mkdir -p "$project"
-          unzip -q "$archive" -d "$project"
-          rm -rf "$project/.gradle" "$project/.aistudio"
-
-      - name: Apply latest RAGE update
-        shell: bash
-        run: |
-          set -euo pipefail
-          project="$RUNNER_TEMP/rage-project"
-          patch_dir="$GITHUB_WORKSPACE/.github/patches"
-          test -d "$patch_dir" || { echo "Patch directory missing: $patch_dir"; exit 1; }
-          count=0
-          while IFS= read -r patch_file; do
-            echo "::group::Applying $(basename "$patch_file")"
-            (cd "$project" && patch --batch --forward -p1 -i "$patch_file")
-            echo "::endgroup::"
-            count=$((count + 1))
-          done < <(find "$patch_dir" -maxdepth 1 -type f -name '*.patch' | sort)
-          test "$count" -gt 0 || { echo "No update patches were found"; exit 1; }
-          echo "Applied $count update patches."
-
-      - name: Remove unavailable custom debug keystore configuration
-        shell: bash
-        working-directory: ${{ runner.temp }}/rage-project
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          p = Path("app/build.gradle.kts")
-          s = p.read_text()
-          s = re.sub(r'\n    signingConfigs\s*\{.*?\n    \}\n', '\n', s, flags=re.S)
-          s = re.sub(r'^\s*signingConfig\s*=\s*signingConfigs\.getByName\("debugConfig"\)\s*\n', '', s, flags=re.M)
-          p.write_text(s)
-          PY
-          if grep -n "debug.keystore\|debugConfig" app/build.gradle.kts; then
-            echo "A reference to the unavailable custom keystore remains."
-            exit 1
-          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -68,19 +23,24 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
       - name: Build debug APK
-        working-directory: ${{ runner.temp }}/rage-project
         run: gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RAGE-Engine-debug-apk
-          path: ${{ runner.temp }}/rage-project/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RAGE Engine</string>
+    <string name="brand_edition">MOBILE EDITION</string>
+    <string name="brand_edition_tablet">STUDIO EDITION</string>
+    <string name="autosave_ready">Salvamento automático</string>
+    <string name="autosave_loading">Carregando...</string>
+    <string name="viewport_hint">Arraste as alças para transformar · Arraste para orbitar · Pinça para zoom</string>
+    <string name="play_mode_badge">RAGE PLAY MODE</string>
+    <string name="play_mode_title">Jogo em execução</string>
+    <string name="play_mode_hint">Prévia pela câmera primária da cena</string>
+    <string name="play_mode_stop">Encerrar Play</string>
+    <string name="empty_hierarchy">Nenhum objeto encontrado.</string>
+    <string name="empty_inspector">Selecione um objeto na cena ou na hierarquia para editar suas propriedades.</string>
+    <string name="cd_toggle_visibility">Alternar visibilidade</string>
+    <string name="cd_delete_object">Excluir objeto</string>
+    <string name="cd_play_toggle">Play ou parar pré-visualização</string>
+    <string name="cd_export_project">Exportar projeto</string>
+    <string name="cd_open_library">Abrir projeto local</string>
+    <string name="cd_close_dialog">Fechar</string>
+</resources>

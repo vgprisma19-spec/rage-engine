@@ -1,0 +1,8 @@
+{
+  "name": "RAGE Engine",
+  "description": "Editor de cenas 3D com atmosfera volumétrica, sombras PCF Soft, materiais PBR, importação GLB/glTF e Play Mode integrado.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
