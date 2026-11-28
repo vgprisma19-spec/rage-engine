@@ -1,0 +1,35 @@
+diff --git a/app/src/main/java/com/example/ui/ProjectAndCreatePanels.kt b/app/src/main/java/com/example/ui/ProjectAndCreatePanels.kt
+--- a/app/src/main/java/com/example/ui/ProjectAndCreatePanels.kt
++++ b/app/src/main/java/com/example/ui/ProjectAndCreatePanels.kt
+@@ -329,6 +329,9 @@
+     RageDropdownField("Qualidade", rs.quality.labelPt, RenderQuality.entries.map { it to it.labelPt }, { q -> viewModel.updateRenderSettings { it.copy(quality = q) } })
+     RageDropdownField("Clima", rs.weather.labelPt, WeatherPreset.entries.map { it to it.labelPt }, viewModel::applyWeatherPreset)
+     RageCheckField("Sombras em tempo real", rs.shadows, { s -> viewModel.updateRenderSettings { it.copy(shadows = s) } })
++    RageCheckField("Sombras de contato (Screen-Space)", rs.contactShadows, { v -> viewModel.updateRenderSettings { it.copy(contactShadows = v) } })
++    RageCheckField("GTAO (Oclusão Ambiental 1/2 res)", rs.gtaoEnabled, { v -> viewModel.updateRenderSettings { it.copy(gtaoEnabled = v) } })
++    RageCheckField("Reflexos SSR (Ultra/Extrema)", rs.ssrEnabled, { v -> viewModel.updateRenderSettings { it.copy(ssrEnabled = v) } })
+     RageCheckField("Nuvens volumétricas", rs.clouds, { c -> viewModel.updateRenderSettings { it.copy(clouds = c) } })
+     RageSliderField(String.format(Locale.US, "Hora · %.1fh", rs.timeOfDay), rs.timeOfDay, 0f..24f, { t -> viewModel.updateRenderSettings { it.copy(timeOfDay = t) } })
+     RageSliderField(String.format(Locale.US, "Exposição · %.2f", rs.exposure), rs.exposure, 0.5f..2.0f, { e -> viewModel.updateRenderSettings { it.copy(exposure = e) } })
+@@ -338,6 +341,24 @@
+     RageDropdownField("Formação", rs.cloudFormation.labelPt, CloudFormation.entries.map { it to it.labelPt }, { f -> viewModel.updateRenderSettings { it.copy(cloudFormation = f) } })
+     RageSliderField(String.format(Locale.US, "Cobertura · %.0f%%", rs.cloudCoverage * 100f), rs.cloudCoverage, 0f..1f, { v -> viewModel.updateRenderSettings { it.copy(cloudCoverage = v) } })
+     RageSliderField(String.format(Locale.US, "Densidade · %.2f", rs.cloudDensity), rs.cloudDensity, 0.1f..1.8f, { v -> viewModel.updateRenderSettings { it.copy(cloudDensity = v) } })
++    val autoSteps = when (rs.quality) {
++        RenderQuality.PERFORMANCE -> 18
++        RenderQuality.BALANCED -> 26
++        RenderQuality.HIGH -> 36
++        RenderQuality.ULTRA -> 44
++        RenderQuality.EXTREME -> 54
++    }
++    val stepLabel = if (rs.cloudSteps <= 0) "Passos das nuvens · Auto ($autoSteps)" else "Passos das nuvens · ${rs.cloudSteps}"
++    RageSliderField(
++        label = stepLabel,
++        value = if (rs.cloudSteps <= 0) 0f else rs.cloudSteps.toFloat(),
++        valueRange = 0f..64f,
++        onValueChange = { v ->
++            val stepped = if (v < 8f) 0 else v.toInt().coerceIn(12, 64)
++            viewModel.updateRenderSettings { it.copy(cloudSteps = stepped) }
++        }
++    )
++    RageCheckField("Checkerboard 1/4 res (mobile)", rs.checkerboardClouds, { v -> viewModel.updateRenderSettings { it.copy(checkerboardClouds = v) } })

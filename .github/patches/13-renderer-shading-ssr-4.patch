@@ -1,0 +1,212 @@
+diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
+--- a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
++++ b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
+@@ -816,6 +1207,8 @@
+         GLES30.glUniform1f(tempProg.loc("uCloudTop"), env.cloudTop)
+         GLES30.glUniform1f(tempProg.loc("uHistoryValid"), if (hasValidCloudHistory) 1f else 0f)
+         GLES30.glUniform1i(tempProg.loc("uTemporalEnabled"), if (settings.temporalClouds) 1 else 0)
++        GLES30.glUniform1i(tempProg.loc("uCheckerboard"), checkerboardFlag)
++        GLES30.glUniform1i(tempProg.loc("uFrameMod"), frameMod)
+ 
+         quad.draw()
+         writeHist.unbind(viewportW, viewportH)
+@@ -829,7 +1222,8 @@
+         settings: RenderSettings,
+         env: AtmosphereParams,
+         lightning: Float,
+-        cloudTexId: Int
++        cloudTexId: Int,
++        outputLinearHdr: Int
+     ) {
+         val compProg = cloudCompositeProgram ?: return
+         val quad = fullscreenQuad ?: return
+@@ -856,6 +1250,7 @@
+         GLES30.glUniform1f(compProg.loc("uStorm"), env.storm)
+         GLES30.glUniform1f(compProg.loc("uStormLightning"), lightning)
+         GLES30.glUniform1f(compProg.loc("uExposure"), settings.exposure)
++        GLES30.glUniform1i(compProg.loc("uOutputLinearHdr"), outputLinearHdr)
+ 
+         quad.draw()
+ 
+@@ -869,10 +1264,14 @@
+         settings: RenderSettings,
+         liveSelected: String?,
+         env: AtmosphereParams,
++        localLights: List<SceneObject>,
+         windX: Float,
+         windZ: Float,
+         elapsed: Float,
+-        lightning: Float
++        lightning: Float,
++        contactShadowsReady: Boolean,
++        gtaoReady: Boolean,
++        outputLinearHdr: Int
+     ) {
+         val prog = pbrProgram ?: return
+         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+@@ -882,8 +1281,8 @@
+         prog.use()
+ 
+         GLES30.glUniformMatrix4fv(prog.loc("uViewProj"), 1, false, viewProjMatrix, 0)
+-        GLES30.glUniformMatrix4fv(prog.loc("uLightSpaceMatrix"), 1, false, lightSpaceMatrix, 0)
+         GLES30.glUniform3fv(prog.loc("uCameraPos"), 1, camPos, 0)
++        GLES30.glUniform2f(prog.loc("uViewportSize"), viewportW.toFloat(), viewportH.toFloat())
+         GLES30.glUniform3fv(prog.loc("uSunDir"), 1, env.sunDir, 0)
+         GLES30.glUniform3fv(prog.loc("uSunColor"), 1, env.sunColor, 0)
+         GLES30.glUniform1f(prog.loc("uSunIntensity"), env.sunIntensity)
+@@ -893,19 +1292,79 @@
+         GLES30.glUniform1f(prog.loc("uAmbientIntensity"), env.ambientIntensity)
+         val envInt = when (settings.quality) {
+             RenderQuality.HIGH, RenderQuality.ULTRA, RenderQuality.EXTREME -> 1.0f
+-            RenderQuality.PERFORMANCE -> 0.48f
+-            RenderQuality.BALANCED -> 0.72f
++            RenderQuality.PERFORMANCE -> 0.55f
++            RenderQuality.BALANCED -> 0.78f
+         }
+         GLES30.glUniform1f(prog.loc("uEnvIntensity"), envInt)
+         GLES30.glUniform1f(prog.loc("uExposure"), settings.exposure)
+-
+-        GLES30.glUniform1i(prog.loc("uShadowsEnabled"), if (settings.shadows && shadowFbo != null) 1 else 0)
+-        val shadowTex = shadowFbo?.depthTexId ?: 0
++        GLES30.glUniform1i(prog.loc("uOutputLinearHdr"), outputLinearHdr)
++
++        // L1 SH GI probe + Box-projected Mipmapped Cubemap
++        GLES30.glUniform3fv(prog.loc("uSh0"), 1, sh0, 0)
++        GLES30.glUniform3fv(prog.loc("uSh1X"), 1, sh1X, 0)
++        GLES30.glUniform3fv(prog.loc("uSh1Y"), 1, sh1Y, 0)
++        GLES30.glUniform3fv(prog.loc("uSh1Z"), 1, sh1Z, 0)
++        GLES30.glUniform3fv(prog.loc("uProbeCenter"), 1, probeCenter, 0)
++        GLES30.glUniform3fv(prog.loc("uProbeBoxMin"), 1, probeBoxMin, 0)
++        GLES30.glUniform3fv(prog.loc("uProbeBoxMax"), 1, probeBoxMax, 0)
++        GLES30.glUniform1i(prog.loc("uHasEnvCubemap"), if (envCubemap.texId != 0) 1 else 0)
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE11)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, envCubemap.texId)
++        GLES30.glUniform1i(prog.loc("uEnvCubemap"), 11)
++
++        // CSM Shadow Maps (always bind valid GL_COMPARE_REF_TO_TEXTURE textures to sampler2DShadow slots)
++        val csmFbos = csmShadowFbos
++        val dummyShadowTex = dummyShadowFbo?.depthTexId ?: 0
++        val shadowsOn = settings.shadows && csmFbos != null
++        GLES30.glUniform1i(prog.loc("uShadowsEnabled"), if (shadowsOn) 1 else 0)
++        GLES30.glUniform1i(prog.loc("uCascadeCount"), activeCascadeCount)
++        GLES30.glUniformMatrix4fv(prog.loc("uLightSpaceMatrix0"), 1, false, csmMatrices[0], 0)
++        GLES30.glUniformMatrix4fv(prog.loc("uLightSpaceMatrix1"), 1, false, csmMatrices[1], 0)
++        GLES30.glUniformMatrix4fv(prog.loc("uLightSpaceMatrix2"), 1, false, csmMatrices[2], 0)
++        GLES30.glUniform3fv(prog.loc("uCascadeTexelWorld"), 1, csmTexelWorld, 0)
++        GLES30.glUniform1f(prog.loc("uShadowMapSize"), activeCsmSize.toFloat())
++
+         GLES30.glActiveTexture(GLES30.GL_TEXTURE5)
+-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTex)
+-        GLES30.glUniform1i(prog.loc("uShadowMap"), 5)
+-        GLES30.glUniform1f(prog.loc("uShadowMapSize"), (shadowFbo?.size ?: 1024).toFloat())
+-
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (shadowsOn) csmFbos!![0].depthTexId else dummyShadowTex)
++        GLES30.glUniform1i(prog.loc("uShadowMap0"), 5)
++
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE6)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (shadowsOn && activeCascadeCount > 1) csmFbos!![1].depthTexId else dummyShadowTex)
++        GLES30.glUniform1i(prog.loc("uShadowMap1"), 6)
++
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE7)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (shadowsOn && activeCascadeCount > 2) csmFbos!![2].depthTexId else dummyShadowTex)
++        GLES30.glUniform1i(prog.loc("uShadowMap2"), 7)
++
++        // Spot Shadows (High+)
++        val spotFbos = spotShadowFbos
++        val spotsOn = shadowsOn && spotFbos != null && activeSpotShadowCount > 0
++        GLES30.glUniform1i(prog.loc("uSpotShadowCount"), if (spotsOn) activeSpotShadowCount else 0)
++        GLES30.glUniform1i(prog.loc("uSpotShadowLightIdx0"), activeSpotLightIndices[0])
++        GLES30.glUniform1i(prog.loc("uSpotShadowLightIdx1"), activeSpotLightIndices[1])
++        GLES30.glUniformMatrix4fv(prog.loc("uSpotShadowMatrix0"), 1, false, spotMatrices[0], 0)
++        GLES30.glUniformMatrix4fv(prog.loc("uSpotShadowMatrix1"), 1, false, spotMatrices[1], 0)
++        GLES30.glUniform1f(prog.loc("uSpotShadowMapSize"), activeSpotSize.toFloat())
++
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE9)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (spotsOn) spotFbos!![0].depthTexId else dummyShadowTex)
++        GLES30.glUniform1i(prog.loc("uSpotShadowMap0"), 9)
++
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE10)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (spotsOn && activeSpotShadowCount > 1) spotFbos!![1].depthTexId else dummyShadowTex)
++        GLES30.glUniform1i(prog.loc("uSpotShadowMap1"), 10)
++
++        // Contact Shadows + Half-res GTAO
++        GLES30.glUniform1i(prog.loc("uContactShadowsEnabled"), if (contactShadowsReady) 1 else 0)
++        GLES30.glUniform1i(prog.loc("uGtaoEnabled"), if (gtaoReady) 1 else 0)
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE12)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (contactShadowsReady && depthNormalFbo != null) depthNormalFbo!!.depthTexId else 0)
++        GLES30.glUniform1i(prog.loc("uSceneDepthTex"), 12)
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE13)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (gtaoReady && gtaoFbo != null) gtaoFbo!!.colorTexId else 0)
++        GLES30.glUniform1i(prog.loc("uGtaoTex"), 13)
++
++        // Cloud Weather Map Shadows
+         GLES30.glUniform1f(prog.loc("uCloudTime"), elapsed)
+         GLES30.glUniform1f(prog.loc("uCloudCoverage"), env.coverage)
+         GLES30.glUniform1f(prog.loc("uCloudDensity"), env.density)
+@@ -915,9 +1374,9 @@
+             prog.loc("uCloudShadowsEnabled"),
+             if (settings.cloudShadows && nubisSystem.weatherMapTexId != 0) 1 else 0
+         )
+-        GLES30.glActiveTexture(GLES30.GL_TEXTURE6)
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE8)
+         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, nubisSystem.weatherMapTexId)
+-        GLES30.glUniform1i(prog.loc("uWeatherMap"), 6)
++        GLES30.glUniform1i(prog.loc("uWeatherMap"), 8)
+ 
+         GLES30.glUniform3fv(prog.loc("uSkyTop"), 1, env.skyTop, 0)
+         GLES30.glUniform3fv(prog.loc("uSkyHorizon"), 1, env.skyHorizon, 0)
+@@ -930,9 +1389,6 @@
+         GLES30.glUniform1f(prog.loc("uFogFar"), env.fogFar)
+ 
+         // Upload up to 4 visible local lights (POINT / SPOT — SUN drives main directional sun)
+-        val localLights = liveObjects.filter {
+-            it.visible && it.type == ObjectKind.LIGHT && it.lightType != LightType.SUN
+-        }.take(4)
+         GLES30.glUniform1i(prog.loc("uLocalLightCount"), localLights.size)
+         for ((idx, light) in localLights.withIndex()) {
+             val lw = worldMatrixCache[light.id] ?: continue
+@@ -1040,6 +1496,44 @@
+             GLES30.glUniform1i(prog.loc("uHasAoMap"), 0)
+             capsuleMesh?.draw()
+         }
++    }
++
++    private fun renderSsrCompositePass(hdrFbo: CompactHdrFbo, settings: RenderSettings) {
++        val prog = ssrCompositeProgram ?: return
++        val dnFbo = depthNormalFbo ?: return
++        val quad = fullscreenQuad ?: return
++
++        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
++        GLES30.glViewport(0, 0, viewportW, viewportH)
++        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
++        GLES30.glDepthMask(false)
++        GLES30.glDisable(GLES30.GL_CULL_FACE)
++        GLES30.glDisable(GLES30.GL_BLEND)
++
++        prog.use()
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, hdrFbo.colorTexId)
++        GLES30.glUniform1i(prog.loc("uSceneHdrTex"), 0)
++
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dnFbo.depthTexId)
++        GLES30.glUniform1i(prog.loc("uSceneDepthTex"), 1)
++
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
++        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dnFbo.normalTexId)
++        GLES30.glUniform1i(prog.loc("uSceneNormalTex"), 2)
++
++        GLES30.glUniformMatrix4fv(prog.loc("uViewProj"), 1, false, viewProjMatrix, 0)
++        GLES30.glUniformMatrix4fv(prog.loc("uInvViewProj"), 1, false, invViewProjMatrix, 0)
++        GLES30.glUniform3fv(prog.loc("uCameraPos"), 1, camPos, 0)
++        GLES30.glUniform1f(prog.loc("uExposure"), settings.exposure)
++        val ssrStr = if (settings.quality == RenderQuality.EXTREME) 0.85f else 0.65f
++        GLES30.glUniform1f(prog.loc("uSsrStrength"), ssrStr)
++
++        quad.draw()
++        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
++        GLES30.glDepthMask(true)
++        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
++    }
+ 
+     private fun renderHelperNode(obj: SceneObject, world: FloatArray, elapsed: Float) {

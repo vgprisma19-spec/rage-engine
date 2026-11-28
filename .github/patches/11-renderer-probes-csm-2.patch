@@ -1,0 +1,92 @@
+diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
+--- a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
++++ b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
+@@ -638,32 +774,63 @@
+         )
+     }
+ 
+-    private fun renderShadowPass(fbo: ShadowFbo, liveObjects: List<SceneObject>, sunPos: FloatArray) {
+-        val prog = shadowProgram ?: return
+-        val sunDir = sunPos.copyOf().also { Math3D.normalize3(it) }
+-        val lightView = FloatArray(16)
+-        val lightProj = FloatArray(16)
+-        val focus = camTarget
+-        val eye = floatArrayOf(
+-            focus[0] + sunDir[0] * 45f,
+-            focus[1] + max(sunDir[1], 0.18f) * 45f,
+-            focus[2] + sunDir[2] * 45f
+-        )
+-        Matrix.setLookAtM(lightView, 0, eye[0], eye[1], eye[2], focus[0], focus[1], focus[2], 0f, 1f, 0f)
+-        val orthoExtent = 32f
+-        Matrix.orthoM(lightProj, 0, -orthoExtent, orthoExtent, -orthoExtent, orthoExtent, 1f, 120f)
+-        Matrix.multiplyMM(lightSpaceMatrix, 0, lightProj, 0, lightView, 0)
+-
+-        fbo.bind()
+-        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+-        GLES30.glDepthMask(true)
+-        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+-        GLES30.glEnable(GLES30.GL_CULL_FACE)
+-        GLES30.glCullFace(GLES30.GL_FRONT)
+-        prog.use()
+-        val mvpLoc = prog.loc("uLightMVP")
++    private fun computeShProbeAndBounds(
++        settings: RenderSettings,
++        env: AtmosphereParams,
++        liveObjects: List<SceneObject>
++    ) {
++        // 3 baked Time-of-Day L1 SH probes: Night (0h/24h), Golden Hour (6h/18h), Noon (12h)
++        val hour = settings.timeOfDay
++        val daylight = max(0f, sin(((hour - 6f) / 12f) * PI.toFloat()))
++        val golden = max(0f, 1f - min(abs(hour - 6f), abs(hour - 18f)) / 3.2f)
++
++        val nightTop = floatArrayOf(0.04f, 0.07f, 0.14f)
++        val nightGround = floatArrayOf(0.02f, 0.025f, 0.04f)
++        val noonTop = floatArrayOf(0.32f, 0.48f, 0.72f)
++        val noonGround = floatArrayOf(0.18f, 0.21f, 0.16f)
++        val duskTop = floatArrayOf(0.28f, 0.22f, 0.34f)
++        val duskGround = floatArrayOf(0.19f, 0.14f, 0.11f)
++
++        val topMix = FloatArray(3)
++        val gndMix = FloatArray(3)
++        for (c in 0..2) {
++            val dayNightTop = nightTop[c] + (noonTop[c] - nightTop[c]) * daylight
++            val dayNightGnd = nightGround[c] + (noonGround[c] - nightGround[c]) * daylight
++            val bakedTop = dayNightTop + (duskTop[c] - dayNightTop) * golden * 0.65f
++            val bakedGnd = dayNightGnd + (duskGround[c] - dayNightGnd) * golden * 0.65f
++            // Overlay live sky/environment dome on top of baked ToD SH probes
++            topMix[c] = bakedTop * 0.45f + env.hemiSky[c] * env.hemiIntensity * 0.36f
++            gndMix[c] = bakedGnd * 0.45f + env.hemiGround[c] * env.hemiIntensity * 0.34f
++            val sunBounce = env.sunColor[c] * env.sunIntensity * 0.09f
++            sh0[c] = (topMix[c] + gndMix[c]) * 0.52f + sunBounce * 0.45f
++            sh1Y[c] = (topMix[c] - gndMix[c]) * 0.48f + env.sunDir[1] * sunBounce
++            sh1X[c] = env.sunDir[0] * sunBounce * 0.95f
++            sh1Z[c] = env.sunDir[2] * sunBounce * 0.95f
++        }
++
++        // Fit reflection probe box around visible scene geometry
++        var minX = -16f; var minY = -2f; var minZ = -16f
++        var maxX = 16f; var maxY = 14f; var maxZ = 16f
++        for (obj in liveObjects) {
++            if (!obj.visible || obj.type == ObjectKind.GROUP || obj.type == ObjectKind.LIGHT) continue
++            val w = worldMatrixCache[obj.id] ?: continue
++            val px = w[12]; val py = w[13]; val pz = w[14]
++            val sx = obj.scale.x.absoluteValue + 3f
++            val sy = obj.scale.y.absoluteValue + 3f
++            val sz = obj.scale.z.absoluteValue + 3f
++            minX = min(minX, px - sx); maxX = max(maxX, px + sx)
++            minY = min(minY, py - sy); maxY = max(maxY, py + sy)
++            minZ = min(minZ, pz - sz); maxZ = max(maxZ, pz + sz)
++        }
++        probeBoxMin[0] = minX; probeBoxMin[1] = minY; probeBoxMin[2] = minZ
++        probeBoxMax[0] = maxX; probeBoxMax[1] = maxY; probeBoxMax[2] = maxZ
++        probeCenter[0] = (minX + maxX) * 0.5f
++        probeCenter[1] = (minY + maxY) * 0.5f
++        probeCenter[2] = (minZ + maxZ) * 0.5f
++    }
++
++    private fun renderShadowCasters(prog: GlProgram, mvpLoc: Int, lightSpace: FloatArray, liveObjects: List<SceneObject>) {
+         val lightMvp = FloatArray(16)
+-
+         for (obj in liveObjects) {
+             if (!obj.visible || obj.type in setOf(
+                     ObjectKind.GROUP, ObjectKind.LIGHT, ObjectKind.UI_ELEMENT,

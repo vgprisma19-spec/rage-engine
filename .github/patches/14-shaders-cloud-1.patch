@@ -1,0 +1,285 @@
+diff --git a/app/src/main/java/com/example/engine3d/RageShaders.kt b/app/src/main/java/com/example/engine3d/RageShaders.kt
+--- a/app/src/main/java/com/example/engine3d/RageShaders.kt
++++ b/app/src/main/java/com/example/engine3d/RageShaders.kt
+@@ -96,6 +96,7 @@
+ uniform int uLightSteps;
+ uniform int uGodRaysEnabled;
+ uniform int uFrameMod;
++uniform int uCheckerboard;
+ uniform float uNoiseReady;
+ uniform float uVoxelReady;
+ uniform sampler3D uShapeTexture;
+@@ -204,12 +205,17 @@
+     return texture(uVoxelGrid, vec3(wuv.x, clamp(h, 0.02, 0.98), wuv.y));
+ }
+ 
++float remap(float v, float oldMin, float oldMax, float newMin, float newMax) {
++    float t = clamp((v - oldMin) / max(oldMax - oldMin, 0.0001), 0.0, 1.0);
++    return mix(newMin, newMax, t);
++}
++
+ // Nubis Evolved vertical density profile by cloud type (0=Cumulus, 1=Stratus, 2=Cirrus, 3=Cumulonimbus)
+ float verticalDensityProfile(float h, float weatherType, float topScale) {
+-    float stratus = smoothstep(0.02, 0.14, h) * (1.0 - smoothstep(0.36, 0.62, h));
+-    float cumulusTop = mix(0.62, 0.94, topScale);
+-    float cumulus = smoothstep(0.02, 0.14, h) * (1.0 - smoothstep(cumulusTop - 0.18, cumulusTop + 0.04, h));
+-    float cbTower = smoothstep(0.02, 0.12, h) * (1.0 - smoothstep(0.86, 0.99, h));
++    float stratus = smoothstep(0.01, 0.11, h) * (1.0 - smoothstep(0.36, 0.62, h));
++    float cumulusTop = mix(0.58, 0.94, topScale);
++    float cumulus = smoothstep(0.01, 0.09, h) * (1.0 - smoothstep(cumulusTop - 0.24, cumulusTop + 0.02, h));
++    float cbTower = smoothstep(0.01, 0.09, h) * (1.0 - smoothstep(0.86, 0.99, h));
+     float cbAnvil = smoothstep(0.70, 0.82, h) * (1.0 - smoothstep(0.93, 1.0, h)) * 1.15;
+     float cumulonimbus = max(cbTower, cbAnvil);
+ 
+@@ -220,8 +226,8 @@
+     } else if (uCloudType == 3) {
+         return cumulonimbus;
+     }
+-    float blend1 = mix(stratus, cumulus, smoothstep(0.0, 0.52, weatherType));
+-    return mix(blend1, cumulonimbus, smoothstep(0.52, 1.0, weatherType));
++    float blend1 = mix(stratus, cumulus, smoothstep(0.0, 0.45, weatherType));
++    return mix(blend1, cumulonimbus, smoothstep(0.58, 1.0, weatherType));
+ }
+ 
+ float cloudDensity(
+@@ -251,43 +257,45 @@
+     float altSpeed = (uCloudType == 2) ? 0.45 : (1.15 - h * 0.35);
+     float seedX = fract(uCloudSeed * 0.1031);
+     float seedZ = fract(uCloudSeed * 0.11369);
+-    vec3 q = p * vec3(0.018, 0.026, 0.018);
++    vec3 q = p * vec3(0.019, 0.027, 0.019);
+     q += vec3(seedX, 0.0, seedZ);
+-    q.xz += wind * uTime * 0.013 * altSpeed;
+-    q.x += h * wind.x * 0.14;
+-    q.z += h * wind.y * 0.12;
++    q.xz += wind * uTime * 0.012 * altSpeed;
++    q.x += h * wind.x * 0.13;
++    q.z += h * wind.y * 0.11;
+ 
+     vec4 baseNoise = sampleShape(q + vec3(0.5));
+     float worleyFbm = dot(baseNoise.gba, vec3(0.625, 0.25, 0.125));
+-    float perlinWorley = mix(baseNoise.r, worleyFbm, 0.38);
+-
+-    // Smooth coverage remap that preserves visible puffy volumes while keeping clear sky gaps
+-    float effCov = clamp(mix(wCoverage, uCoverage, 0.35), 0.0, 1.0);
+-    float baseShape = perlinWorley * mix(0.82, 1.18, voxel.r);
+-    float covThreshold = mix(0.68, 0.16, effCov);
+-    float cloudWithCov = smoothstep(covThreshold - 0.16, covThreshold + 0.22, baseShape) * vProf;
++    // Nubis Perlin-Worley remap produces billowing macro cauliflower lobes instead of flat FBM
++    float perlinWorley = remap(baseNoise.r, -(1.0 - worleyFbm) * 0.38, 1.0, 0.0, 1.0);
++    float macroBillow = mix(perlinWorley, worleyFbm, 0.28);
++
++    float effCov = clamp(mix(wCoverage, uCoverage, 0.32), 0.0, 1.0);
++    float baseShape = macroBillow * mix(0.84, 1.18, voxel.r);
++    float covThreshold = mix(0.66, 0.18, effCov);
++    float cloudWithCov = smoothstep(covThreshold - 0.15, covThreshold + 0.20, baseShape) * vProf;
+ 
+     if (uCloudType == 2) {
+         vec3 cirrusCoord = vec3(q.x * 0.26 + q.z * 0.70 + 0.5, q.y * 0.20 + 0.35, q.z * 0.08 - q.x * 0.04 + 0.5);
+         float streak = sampleShape(cirrusCoord).r;
+         float wisps = 1.0 - smoothstep(0.07, 0.28, abs(streak - 0.5));
+-        cloudWithCov = smoothstep(0.16, 0.68, wisps * 0.78 + perlinWorley * 0.22) * vProf * mix(0.45, 1.0, effCov);
++        cloudWithCov = smoothstep(0.16, 0.68, wisps * 0.78 + macroBillow * 0.22) * vProf * mix(0.45, 1.0, effCov);
+     }
+ 
+     detailCrease = 0.85;
+     if (highDetail && cloudWithCov > 0.008) {
+-        // 3D Curl Noise turbulence + boiling upward evolution over time
+-        vec3 boilOffset = vec3(wind.x * uTime * 0.005, uTime * 0.008, wind.y * uTime * 0.005);
+-        vec3 curl = curlNoise(q * 2.8 + boilOffset);
+-        vec3 detailCoord = q * 2.15 + curl * (0.085 + 0.045 * voxel.a) + boilOffset * 0.75;
++        // 3D Curl Noise turbulence + slow convective boiling upward motion
++        vec3 boilOffset = vec3(wind.x * uTime * 0.004, uTime * 0.006, wind.y * uTime * 0.004);
++        vec3 curl = curlNoise(q * 2.6 + boilOffset);
++        vec3 detailCoord = q * 2.45 + curl * (0.09 + 0.045 * voxel.a) + boilOffset * 0.7;
+         vec3 detailNoise = sampleDetail(detailCoord);
+         float detailFbm = dot(detailNoise, vec3(0.625, 0.25, 0.125));
+-        detailCrease = detailFbm;
+-
+-        // Nubis wispy at base, billowy cauliflower at top (erode outer boundaries softly)
+-        float detailMod = mix(detailFbm, 1.0 - detailFbm, clamp(h * 1.5, 0.0, 1.0));
+-        float edgeMask = 1.0 - smoothstep(0.18, 0.82, cloudWithCov);
+-        cloudWithCov = clamp(cloudWithCov - (detailMod * 0.26 * edgeMask), 0.0, 1.0);
++
++        // Sculpt rounded cauliflower puffs on upper domes and wisps near the flat base
++        float cauliflowerMod = mix(detailFbm, 1.0 - detailFbm, smoothstep(0.06, 0.45, h));
++        detailCrease = mix(1.0 - detailFbm, detailFbm, smoothstep(0.06, 0.45, h));
++
++        float edgeMask = 1.0 - smoothstep(0.18, 0.85, cloudWithCov);
++        cloudWithCov = remap(cloudWithCov, cauliflowerMod * 0.32 * edgeMask, 1.0, 0.0, 1.0);
+     }
+ 
+     float stormBoost = mix(1.0, 1.28, uStorm);
+@@ -327,6 +335,14 @@
+ }
+ 
+ void main() {
++    if (uCheckerboard == 1) {
++        ivec2 pix = ivec2(gl_FragCoord.xy);
++        if (((pix.x + pix.y + uFrameMod) & 1) == 1) {
++            fragColor = vec4(0.0);
++            return;
++        }
++    }
++
+     vec2 ndc = vUv * 2.0 - 1.0;
+     vec4 midPt = uInvViewProj * vec4(ndc, 0.0, 1.0);
+     vec3 rayDir = normalize(midPt.xyz / max(abs(midPt.w), 0.0001) - uCameraPosition);
+@@ -341,8 +357,9 @@
+         float totalDist = endT - startT;
+         float baseStep = totalDist / float(max(uSteps, 8));
+ 
+-        // Animated golden-ratio Blue Noise temporal jitter
+-        vec2 blueUV = fract(gl_FragCoord.xy / BLUE_NOISE_SIZE + vec2(float(uFrameMod) * 0.61803398875, float(uFrameMod) * 0.381966));
++        // Animated golden-ratio Blue Noise temporal jitter (parity-stable for checkerboard)
++        int jitterStep = (uCheckerboard == 1) ? (uFrameMod / 2) : uFrameMod;
++        vec2 blueUV = fract(gl_FragCoord.xy / BLUE_NOISE_SIZE + vec2(float(jitterStep) * 0.61803398875, float(jitterStep) * 0.381966));
+         float jitter = texture(uBlueNoise, blueUV).r;
+ 
+         float sunHeight = clamp(sunDir.y * 0.5 + 0.5, 0.0, 1.0);
+@@ -352,7 +369,8 @@
+         vec3 ambientBottom = mix(shadowTint, vec3(0.19, 0.21, 0.25), 0.35 + uStorm * 0.45);
+ 
+         float cosTheta = clamp(dot(rayDir, sunDir), -1.0, 1.0);
+-        float t = startT + jitter * baseStep;
++        // Gentle sub-step blue-noise offset eliminates frame-to-frame strobe flicker
++        float t = max(startT, startT + (jitter - 0.15) * baseStep * 0.45);
+ 
+         for (int i = 0; i < 64; i++) {
+             if (i >= uSteps || t > endT) break;
+@@ -419,10 +437,10 @@
+                 float powder = 1.0 - exp(-d * 2.6 * (1.0 + sunTau * 0.45));
+                 float backCotton = powder * 0.24 * (0.35 + 0.65 * edgeThinness);
+ 
+-                // 4) Dynamic height & sky-atmosphere lighting (white tops, lead-slate bases)
+-                float topLight = smoothstep(0.12, 0.85, h);
+-                float baseShade = mix(0.38, 1.0, topLight);
+-                float ao = 1.0 - (1.0 - detailCrease) * 0.28;
++                // 4) Dynamic height & sky-atmosphere lighting (white tops, lead-slate bases, crisp cauliflower crevices)
++                float topLight = smoothstep(0.10, 0.82, h);
++                float baseShade = mix(0.36, 1.0, topLight);
++                float ao = mix(0.56, 1.0, detailCrease);
+ 
+                 vec3 ambient = mix(ambientBottom, ambientTop, topLight) * ao * (0.55 + 0.45 * voxelLightEnergy);
+                 vec3 direct = uSunColor * (totalLight * 2.85 * mix(0.72, 1.42, powder) * baseShade + silverLining + backCotton);
+@@ -491,22 +509,74 @@
+ uniform float uCloudTop;
+ uniform float uHistoryValid;
+ uniform int uTemporalEnabled;
++uniform int uCheckerboard;
++uniform int uFrameMod;
+ 
+ in vec2 vUv;
+ out vec4 fragColor;
+ 
++vec4 fetchCurr(ivec2 coord, ivec2 maxCoord) {
++    return texelFetch(uCurrCloudTex, clamp(coord, ivec2(0), maxCoord), 0);
++}
++
+ void main() {
+-    vec4 curr = texture(uCurrCloudTex, vUv);
++    ivec2 pix = ivec2(gl_FragCoord.xy);
++    ivec2 texSize = textureSize(uCurrCloudTex, 0);
++    ivec2 maxCoord = max(texSize - ivec2(1), ivec2(0));
++
++    bool isSkipped = (uCheckerboard == 1) && (((pix.x + pix.y + uFrameMod) & 1) == 1);
++    vec4 curr;
++    vec4 minC;
++    vec4 maxC;
++
++    if (isSkipped) {
++        // All 4 cardinal neighbors were raymarched this frame
++        vec4 nL = fetchCurr(pix + ivec2(-1, 0), maxCoord);
++        vec4 nR = fetchCurr(pix + ivec2( 1, 0), maxCoord);
++        vec4 nD = fetchCurr(pix + ivec2( 0,-1), maxCoord);
++        vec4 nU = fetchCurr(pix + ivec2( 0, 1), maxCoord);
++        curr = (nL + nR + nD + nU) * 0.25;
++        minC = min(min(nL, nR), min(nD, nU));
++        maxC = max(max(nL, nR), max(nD, nU));
++    } else {
++        curr = fetchCurr(pix, maxCoord);
++        minC = curr;
++        maxC = curr;
++        if (uCheckerboard == 1) {
++            // Diagonal neighbors share the same parity and were also raymarched this frame
++            vec4 d0 = fetchCurr(pix + ivec2(-1, -1), maxCoord);
++            vec4 d1 = fetchCurr(pix + ivec2( 1, -1), maxCoord);
++            vec4 d2 = fetchCurr(pix + ivec2(-1,  1), maxCoord);
++            vec4 d3 = fetchCurr(pix + ivec2( 1,  1), maxCoord);
++            minC = min(minC, min(min(d0, d1), min(d2, d3)));
++            maxC = max(maxC, max(max(d0, d1), max(d2, d3)));
++        } else {
++            for (int y = -1; y <= 1; y++) {
++                for (int x = -1; x <= 1; x++) {
++                    vec4 nb = fetchCurr(pix + ivec2(x, y), maxCoord);
++                    minC = min(minC, nb);
++                    maxC = max(maxC, nb);
++                }
++            }
++        }
++    }
++
+     if (uTemporalEnabled == 0 || uHistoryValid < 0.5) {
+         fragColor = curr;
+         return;
+     }
+ 
+-    // Reproject distant cloud shell position into previous frame UV
++    // Reproject exact mid-shell cloud ray intersection into previous frame UV
+     vec2 ndc = vUv * 2.0 - 1.0;
+     vec4 midPt = uInvViewProj * vec4(ndc, 0.0, 1.0);
+     vec3 rayDir = normalize(midPt.xyz / max(abs(midPt.w), 0.0001) - uCameraPosition);
+-    float projDist = clamp((uCloudBase + uCloudTop) * 1.4, 45.0, 180.0);
++    vec3 planetCenter = vec3(0.0, -850.0, 0.0);
++    float midR = 850.0 + mix(uCloudBase, uCloudTop, 0.42);
++    vec3 oc = uCameraPosition - planetCenter;
++    float b = dot(oc, rayDir);
++    float disc = b * b - (dot(oc, oc) - midR * midR);
++    float hitT = (disc >= 0.0) ? (-b + sqrt(disc)) : 120.0;
++    float projDist = clamp(hitT > 0.0 ? hitT : 120.0, 24.0, 320.0);
+     vec3 worldCloudPt = uCameraPosition + rayDir * projDist;
+ 
+     vec4 prevClip = uPrevViewProj * vec4(worldCloudPt, 1.0);
+@@ -520,20 +590,10 @@
+         return;
+     }
+ 
+-    // 3x3 neighborhood AABB clamp to reject temporal ghosting
+-    vec4 minC = curr;
+-    vec4 maxC = curr;
+-    for (int y = -1; y <= 1; y++) {
+-        for (int x = -1; x <= 1; x++) {
+-            vec4 nb = texture(uCurrCloudTex, clamp(vUv + vec2(float(x), float(y)) * uTexelSize, vec2(0.001), vec2(0.999)));
+-            minC = min(minC, nb);
+-            maxC = max(maxC, nb);
+-        }
+-    }
+-
+     vec4 hist = clamp(texture(uPrevCloudTex, prevUv), minC, maxC);
+     float motion = length(prevUv - vUv);
+-    float blend = clamp(0.84 - motion * 8.0, 0.25, 0.86);
++    float baseBlend = isSkipped ? 0.78 : 0.66;
++    float blend = clamp(baseBlend - motion * 5.8, isSkipped ? 0.28 : 0.14, 0.80);
+     fragColor = mix(curr, hist, blend);
+ }
+ """
+@@ -554,6 +614,7 @@
+ uniform float uStorm;
+ uniform float uStormLightning;
+ uniform float uExposure;
++uniform int uOutputLinearHdr;
+ 
+ in vec2 vUv;
+ out vec4 fragColor;
+@@ -583,6 +644,11 @@
+     float transmittance = clamp(1.0 - cloudPacked.a, 0.0, 1.0);
+     vec3 hdr = sky * transmittance + cloudLinear;
+ 
++    if (uOutputLinearHdr == 1) {
++        fragColor = vec4(max(hdr, vec3(0.0)), 1.0);
++        return;
++    }
++
+     vec3 mapped = acesFilmic(hdr * uExposure);
+     vec3 srgb = pow(mapped, vec3(1.0 / 2.2));
+     fragColor = vec4(srgb, 1.0);

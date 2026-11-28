@@ -1,0 +1,209 @@
+diff --git a/app/src/main/java/com/example/engine3d/RageShaders.kt b/app/src/main/java/com/example/engine3d/RageShaders.kt
+--- a/app/src/main/java/com/example/engine3d/RageShaders.kt
++++ b/app/src/main/java/com/example/engine3d/RageShaders.kt
+@@ -732,6 +1067,25 @@
+     return 1.0 - shadowStrength;
+ }
+ 
++vec3 evalShIrradiance(vec3 N) {
++    vec3 irr = uSh0 + uSh1Y * N.y + uSh1Z * N.z + uSh1X * N.x;
++    return max(irr, vec3(0.0));
++}
++
++vec3 boxProjectDir(vec3 R, vec3 worldPos) {
++    vec3 safeR = vec3(
++        abs(R.x) < 0.0001 ? 0.0001 : R.x,
++        abs(R.y) < 0.0001 ? 0.0001 : R.y,
++        abs(R.z) < 0.0001 ? 0.0001 : R.z
++    );
++    vec3 firstPlane = (uProbeBoxMax - worldPos) / safeR;
++    vec3 secondPlane = (uProbeBoxMin - worldPos) / safeR;
++    vec3 furthest = max(firstPlane, secondPlane);
++    float dist = min(min(furthest.x, furthest.y), furthest.z);
++    vec3 hitPos = worldPos + R * dist;
++    return normalize(hitPos - uProbeCenter);
++}
++
+ vec3 computePbrLight(vec3 N, vec3 V, vec3 albedo, float roughness, float metalness, vec3 lightDir, vec3 lightRadiance) {
+     vec3 H = normalize(V + lightDir);
+     float NdotL = max(dot(N, lightDir), 0.0);
+@@ -792,8 +1146,14 @@
+     if (uHasAoMap == 1) {
+         ao = texture(uAoMap, vTexCoord).r;
+     }
+-
+-    vec3 N = normalize(vWorldNormal);
++    vec2 screenUv = clamp(gl_FragCoord.xy / max(uViewportSize, vec2(1.0)), vec2(0.001), vec2(0.999));
++    if (uGtaoEnabled == 1) {
++        float gtao = texture(uGtaoTex, screenUv).r;
++        ao *= mix(1.0, gtao, 0.80);
++    }
++
++    vec3 geomN = normalize(vWorldNormal);
++    vec3 N = geomN;
+     if (uHasNormalMap == 1) {
+         vec3 nm = texture(uNormalMap, vTexCoord).xyz * 2.0 - 1.0;
+         vec3 up = abs(N.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+@@ -804,7 +1164,9 @@
+ 
+     vec3 V = normalize(uCameraPos - vWorldPos);
+     vec3 sunDir = normalize(uSunDir);
+-    float shadow = computeShadowFactor(vLightSpacePos, N, sunDir);
++    float csmShadow = computeCsmShadowFactor(vWorldPos, geomN, sunDir);
++    float contactShadow = (uShadowsEnabled == 1) ? computeContactShadow(vWorldPos, geomN, sunDir) : 1.0;
++    float shadow = min(csmShadow, contactShadow);
+     float cloudShadow = computeCloudShadowFactor(vWorldPos, sunDir);
+ 
+     vec3 Lo = computePbrLight(N, V, albedo, roughness, metalness, sunDir, uSunColor * uSunIntensity * 0.65) * shadow * cloudShadow;
+@@ -818,26 +1180,51 @@
+             vec3 L = toLight / max(dist, 0.0001);
+             float att = clamp(1.0 - pow(dist / maxDist, 2.0), 0.0, 1.0);
+             att = (att * att) / max(1.0 + dist * dist * 0.25, 1.0);
++            float spotShadow = 1.0;
+             if (uLocalLightType[i] == 1) {
+                 float spotCos = dot(-L, normalize(uLocalLightDir[i]));
+                 float edge = smoothstep(uLocalLightCosAngle[i], uLocalLightCosAngle[i] + 0.12, spotCos);
+                 att *= edge;
++                if (uShadowsEnabled == 1 && uSpotShadowCount > 0) {
++                    if (i == uSpotShadowLightIdx0) {
++                        spotShadow = computeSpotShadow(0, vWorldPos, geomN, L);
++                    } else if (uSpotShadowCount > 1 && i == uSpotShadowLightIdx1) {
++                        spotShadow = computeSpotShadow(1, vWorldPos, geomN, L);
++                    }
++                }
+             }
+-            Lo += computePbrLight(N, V, albedo, roughness, metalness, L, uLocalLightColor[i] * (uLocalLightIntensity[i] * 0.18) * att);
++            Lo += computePbrLight(N, V, albedo, roughness, metalness, L, uLocalLightColor[i] * (uLocalLightIntensity[i] * 0.18) * att) * spotShadow;
+         }
+     }
+ 
+-    // Hemisphere + procedural IBL approximation + storm lightning bounce
++    // L1 Spherical Harmonics GI + Dynamic Hemisphere Sky + Box-Projected Prefiltered Cubemap IBL
+     float hemiMix = N.y * 0.5 + 0.5;
+-    vec3 hemiColor = mix(uHemiGround, uHemiSky, hemiMix) * uHemiIntensity * 0.35;
++    vec3 shIrradiance = evalShIrradiance(N);
++    vec3 hemiColor = mix(uHemiGround, uHemiSky, hemiMix) * uHemiIntensity * 0.24;
++    vec3 diffuseGi = mix(hemiColor, shIrradiance * 0.42 + hemiColor * 0.55, 0.72);
+     if (uStormLightning > 0.01) {
+-        hemiColor += vec3(0.65, 0.78, 1.0) * uStormLightning * (0.25 + 0.75 * hemiMix);
+-    }
++        diffuseGi += vec3(0.65, 0.78, 1.0) * uStormLightning * (0.25 + 0.75 * hemiMix);
++    }
++
+     vec3 R = reflect(-V, N);
+-    float reflMix = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+-    vec3 envRefl = mix(uHemiGround, uHemiSky, reflMix) * (1.0 - roughness * 0.75) * uEnvIntensity;
++    float NdotV = max(dot(N, V), 0.001);
+     vec3 F0 = mix(vec3(0.04), albedo, metalness);
+-    vec3 ambient = (hemiColor * albedo * (1.0 - metalness * 0.5) + envRefl * F0 * 0.45 + vec3(uAmbientIntensity) * albedo) * ao;
++    vec3 F_ibl = F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - NdotV, 5.0);
++
++    vec3 envRefl;
++    if (uHasEnvCubemap == 1) {
++        vec3 boxR = boxProjectDir(R, vWorldPos);
++        vec3 cubeSample = textureLod(uEnvCubemap, boxR, roughness * 4.5).rgb;
++        envRefl = pow(cubeSample, vec3(2.2)) * 2.0 * uEnvIntensity;
++    } else {
++        float reflMix = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
++        envRefl = mix(uHemiGround, uHemiSky, reflMix) * (1.0 - roughness * 0.75) * uEnvIntensity;
++    }
++
++    // Specular occlusion from AO + directional shadow lift
++    float specOccl = clamp(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
++    vec3 ambient = (diffuseGi * albedo * (1.0 - metalness * 0.65) + vec3(uAmbientIntensity) * albedo) * ao
++                 + envRefl * F_ibl * mix(0.68, 1.0, metalness) * specOccl;
+ 
+     vec3 color = ambient + Lo + uEmissive * uEmissiveIntensity;
+ 
+@@ -851,7 +1238,91 @@
+     vec3 fogLinear = mix(pow(uFogColor, vec3(2.2)), aerialSky + uSunColor * mieAureole, 0.48);
+     color = mix(color, fogLinear, fogFactor);
+ 
++    if (uOutputLinearHdr == 1) {
++        fragColor = vec4(max(color, vec3(0.0)), 1.0);
++        return;
++    }
++
+     vec3 mapped = acesFilmic(color * uExposure);
++    vec3 srgb = pow(mapped, vec3(1.0 / 2.2));
++    fragColor = vec4(srgb, 1.0);
++}
++"""
++
++    const val SSR_COMPOSITE_FRAGMENT = """#version 300 es
++precision highp float;
++
++uniform sampler2D uSceneHdrTex;
++uniform sampler2D uSceneDepthTex;
++uniform sampler2D uSceneNormalTex;
++uniform mat4 uViewProj;
++uniform mat4 uInvViewProj;
++uniform vec3 uCameraPos;
++uniform float uExposure;
++uniform float uSsrStrength;
++
++in vec2 vUv;
++out vec4 fragColor;
++
++vec3 worldPosFromDepth(vec2 uv, float depth) {
++    vec4 ndc = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
++    vec4 wp = uInvViewProj * ndc;
++    return wp.xyz / max(abs(wp.w), 0.0001);
++}
++
++vec3 acesFilmic(vec3 x) {
++    float a = 2.51;
++    float b = 0.03;
++    float c = 2.43;
++    float d = 0.59;
++    float e = 0.14;
++    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
++}
++
++void main() {
++    vec3 hdr = texture(uSceneHdrTex, vUv).rgb;
++    float depth = texture(uSceneDepthTex, vUv).r;
++    vec4 normGloss = texture(uSceneNormalTex, vUv);
++    float gloss = normGloss.a;
++
++    // Optional SSR on glossy surfaces (roughness < 0.55)
++    if (uSsrStrength > 0.01 && depth < 0.9995 && gloss > 0.45) {
++        vec3 P = worldPosFromDepth(vUv, depth);
++        vec3 N = normalize(normGloss.xyz * 2.0 - 1.0);
++        vec3 V = normalize(uCameraPos - P);
++        vec3 R = reflect(-V, N);
++        float NdotV = clamp(dot(N, V), 0.02, 1.0);
++        float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
++
++        vec3 hitColor = vec3(0.0);
++        float hitWeight = 0.0;
++        float stepSize = 0.35;
++        vec3 rayPos = P + N * 0.04;
++
++        for (int i = 1; i <= 10; i++) {
++            rayPos += R * stepSize;
++            stepSize *= 1.18;
++            vec4 clip = uViewProj * vec4(rayPos, 1.0);
++            if (clip.w <= 0.001) break;
++            vec3 ndc = clip.xyz / clip.w;
++            vec2 suv = ndc.xy * 0.5 + 0.5;
++            if (suv.x < 0.01 || suv.x > 0.99 || suv.y < 0.01 || suv.y > 0.99) break;
++            float rayDepth = ndc.z * 0.5 + 0.5;
++            if (rayDepth > 0.9995) break;
++            float sDepth = texture(uSceneDepthTex, suv).r;
++            float diff = rayDepth - sDepth;
++            if (diff > 0.0002 && diff < 0.018 && sDepth < 0.9995) {
++                vec2 edgeFade = smoothstep(vec2(0.01), vec2(0.10), suv) * (1.0 - smoothstep(vec2(0.90), vec2(0.99), suv));
++                hitColor = texture(uSceneHdrTex, suv).rgb;
++                hitWeight = edgeFade.x * edgeFade.y * (1.0 - float(i) / 11.0);
++                break;
++            }
++        }
++        float blend = hitWeight * smoothstep(0.45, 0.92, gloss) * clamp(fresnel * 1.45, 0.08, 0.85) * uSsrStrength;
++        hdr = mix(hdr, hitColor, clamp(blend, 0.0, 0.65));
++    }
++
++    vec3 mapped = acesFilmic(hdr * uExposure);
+     vec3 srgb = pow(mapped, vec3(1.0 / 2.2));
+     fragColor = vec4(srgb, 1.0);
+ }

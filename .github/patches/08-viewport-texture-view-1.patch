@@ -1,0 +1,151 @@
+diff --git a/app/src/main/java/com/example/engine3d/RageViewportView.kt b/app/src/main/java/com/example/engine3d/RageViewportView.kt
+--- a/app/src/main/java/com/example/engine3d/RageViewportView.kt
++++ b/app/src/main/java/com/example/engine3d/RageViewportView.kt
+@@ -1,19 +1,29 @@
+ package com.example.engine3d
+ 
+ import android.annotation.SuppressLint
+-import android.opengl.GLSurfaceView
++import android.graphics.SurfaceTexture
++import android.opengl.EGL14
++import android.opengl.EGLConfig
++import android.opengl.EGLContext
++import android.opengl.EGLDisplay
++import android.opengl.EGLSurface
+ import android.view.MotionEvent
+ import android.view.ScaleGestureDetector
++import android.view.TextureView
+ import androidx.compose.runtime.*
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.viewinterop.AndroidView
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleEventObserver
++import androidx.lifecycle.compose.LocalLifecycleOwner
+ import com.example.model.ProjectAsset
+ import com.example.model.RenderSettings
+ import com.example.model.SceneObject
+ import com.example.model.TransformTool
+ import com.example.model.Vec3
+ import kotlinx.coroutines.delay
++import java.util.concurrent.ConcurrentLinkedQueue
+ import kotlin.math.hypot
+ 
+ @SuppressLint("ClickableViewAccessibility")
+@@ -35,6 +45,7 @@
+     modifier: Modifier = Modifier
+ ) {
+     val context = LocalContext.current
++    val lifecycleOwner = LocalLifecycleOwner.current
+     val currentOnSelect by rememberUpdatedState(onSelect)
+     val currentOnTransform by rememberUpdatedState(onTransform)
+     val currentOnError by rememberUpdatedState(onRendererError)
+@@ -47,6 +58,23 @@
+             onTransformObject = { id, snap -> currentOnTransform(id, snap) },
+             onRendererError = { msg -> currentOnError(msg) }
+         )
++    }
++
++    val glController = remember(renderer) { GlTextureController(renderer) }
++
++    DisposableEffect(lifecycleOwner, glController) {
++        val observer = LifecycleEventObserver { _, event ->
++            when (event) {
++                Lifecycle.Event.ON_PAUSE -> glController.setPaused(true)
++                Lifecycle.Event.ON_RESUME -> glController.setPaused(false)
++                else -> Unit
++            }
++        }
++        lifecycleOwner.lifecycle.addObserver(observer)
++        onDispose {
++            lifecycleOwner.lifecycle.removeObserver(observer)
++            glController.stopAndRelease()
++        }
++    }
+ 
+     LaunchedEffect(objects, assets, selectedId, tool, showGrid, renderSettings, playing, playMoveX, playMoveZ) {
+@@ -71,7 +99,7 @@
+     AndroidView(
+         modifier = modifier,
+         factory = { ctx ->
+-            object : GLSurfaceView(ctx) {
++            object : TextureView(ctx), TextureView.SurfaceTextureListener {
+                 private var lastX = 0f
+                 private var lastY = 0f
+                 private var downX = 0f
+@@ -85,18 +113,33 @@
+                     object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                         override fun onScale(detector: ScaleGestureDetector): Boolean {
+                             val factor = detector.scaleFactor
+-                            queueEvent { renderer.onPinchZoom(factor) }
++                            glController.queueEvent { renderer.onPinchZoom(factor) }
+                             return true
+                         }
+                     }
+                 )
+ 
+                 init {
+-                    setEGLContextClientVersion(3)
+-                    setEGLConfigChooser(8, 8, 8, 8, 24, 0)
+-                    setRenderer(renderer)
+-                    renderMode = RENDERMODE_CONTINUOUSLY
+-                }
++                    // Opaque TextureView composites synchronously with Compose UI layers,
++                    // preventing SurfaceView hole-punching and whole-viewport flicker.
++                    isOpaque = true
++                    surfaceTextureListener = this
++                }
++
++                override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
++                    glController.start(surface, width, height)
++                }
++
++                override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
++                    glController.resize(width, height)
++                }
++
++                override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
++                    glController.stopAndRelease()
++                    return true
++                }
++
++                override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+ 
+                 override fun onTouchEvent(event: MotionEvent): Boolean {
+                     scaleDetector.onTouchEvent(event)
+@@ -110,7 +153,7 @@
+                             multiTouchActive = false
+                             val tx = event.x
+                             val ty = event.y
+-                            queueEvent {
++                            glController.queueEvent {
+                                 draggingGizmo = renderer.tryBeginGizmoDrag(tx, ty)
+                             }
+                         }
+@@ -129,7 +172,7 @@
+                                 lastX = cx
+                                 lastY = cy
+                                 moved = true
+-                                queueEvent { renderer.onPanDrag(dx, dy) }
++                                glController.queueEvent { renderer.onPanDrag(dx, dy) }
+                             } else if (!multiTouchActive) {
+                                 val dx = event.x - lastX
+                                 val dy = event.y - lastY
+@@ -140,7 +183,7 @@
+                                 }
+                                 val tx = event.x
+                                 val ty = event.y
+-                                queueEvent {
++                                glController.queueEvent {
+                                     if (draggingGizmo) {
+                                         renderer.onGizmoDrag(tx, ty)
+                                     } else {
+@@ -153,7 +196,7 @@
+                             val wasTap = event.actionMasked == MotionEvent.ACTION_UP && !moved && !multiTouchActive && !draggingGizmo
+                             val tx = event.x
+                             val ty = event.y
+-                            queueEvent {
++                            glController.queueEvent {
+                                 if (draggingGizmo) {
+                                     renderer.onGizmoEnd()
+                                     draggingGizmo = false
