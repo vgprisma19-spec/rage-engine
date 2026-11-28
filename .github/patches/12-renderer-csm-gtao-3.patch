@@ -240,7 +240,7 @@ diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/
 +        GLES30.glDepthMask(true)
 +        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
 +        return true
-+    }
+     }
  
      private fun renderNubisAndTemporalClouds(
 @@ -704,6 +1088,9 @@
@@ -305,3 +305,6 @@ diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/
  
 -        // Pass 2: Temporal Reprojection TAA ping-pong
 +        // Pass 2: Spatial-Temporal Checkerboard + TAA Reprojection ping-pong
+         val writeHist = if (historyIndex == 0) histA else histB
+         val readHist = if (historyIndex == 0) histB else histA
+ 
