@@ -1,0 +1,21 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -8,16 +8,4 @@
+ - **3D Scene Creation & Manipulation**: Create Cubes, Spheres, Cylinders, Planes, procedural subdivided Terrains (amplitude, frequency, seed), Point/Spot Lights, and hierarchical Groups. Orbit, pan, pinch-zoom, tap-to-select ray picking, and X/Y/Z Move, Rotate, and Scale 3D gizmos.
+ - **PBR Materials & Asset Explorer**: Base color, roughness, metallic, and imported PBR texture maps (Base Color, Normal, Roughness, Metallic, Ambient Occlusion) plus `.glb`/`.gltf` 3D model loading and virtual asset folders.
+ - **Project & Scene Portability**: Multi-scene projects with debounced local autosave, local project library, `.rageproj` & `.ragescene` v1 import/export, and `.ragebuild.json` build manifest export.
+-- **Integrated Play Mode**: Spawn a temporary runtime character with third-person follow camera and touch D-pad movement controls (`▲ ◀ ▼ ▶`), restoring editor camera and scene state on exit.
+-
+-## Build APK with GitHub Actions
+-
+-This export includes `.github/workflows/build-apk.yml`. To build without Termux:
+-
+-1. Create a GitHub repository and upload the **contents** of this ZIP to its root (not the ZIP file itself).
+-2. Open the repository's **Actions** tab.
+-3. Select **Build RAGE Engine APK** and press **Run workflow** (or push to `main`/`master`).
+-4. Open the completed run and download the `RAGE-Engine-debug-apk` artifact.
+-
+-The workflow uses JDK 17 and Gradle 9.3.1, then runs `assembleDebug`.
+-The resulting APK is a debug-signed test build, not a Play Store release.
++- **Integrated Play Mode**: Spawn a temporary runtime character with third-person follow camera and touch D-pad movement controls (`▲ ◀ ▼ ▶`), restoring editor camera and scene state on exit.
