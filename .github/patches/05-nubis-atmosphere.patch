@@ -1,0 +1,166 @@
+diff --git a/app/src/main/java/com/example/engine3d/NubisAtmosphereSystem.kt b/app/src/main/java/com/example/engine3d/NubisAtmosphereSystem.kt
+--- a/app/src/main/java/com/example/engine3d/NubisAtmosphereSystem.kt
++++ b/app/src/main/java/com/example/engine3d/NubisAtmosphereSystem.kt
+@@ -28,6 +28,12 @@
+ 
+     private var lastSignature: String = ""
+ 
++    fun resetGlState() {
++        weatherMapTexId = 0
++        voxelGridTexId = 0
++        lastSignature = ""
++    }
++
+     fun syncTexturesIfNeeded(settings: RenderSettings, cloudType: Int) {
+         val sig = "${settings.weather.wireName}|${settings.cloudFormation.wireName}|$cloudType|" +
+             "${(settings.cloudCoverage * 100).toInt()}|${(settings.precipitation * 100).toInt()}"
+@@ -67,16 +73,16 @@
+ 
+     private fun generateWeatherMapBytes(settings: RenderSettings, cloudType: Int): ByteArray {
+         val out = ByteArray(WEATHER_SIZE * WEATHER_SIZE * 4)
+-        val sX = fract(seed * 0.1031f) * 17f
+-        val sZ = fract(seed * 0.11369f) * 23f
++        val sX = fract(seed * 0.1031f) * 19f
++        val sZ = fract(seed * 0.11369f) * 29f
+         val baseCov = settings.cloudCoverage.coerceIn(0f, 1f)
+         val basePrecip = settings.precipitation.coerceIn(0f, 1f)
+ 
+         val targetType = when (cloudType) {
+-            1 -> 0.05f // Stratus
++            1 -> 0.06f // Stratus
+             3 -> 0.96f // Cumulonimbus
+             2 -> 0.25f // Cirrus
+-            else -> 0.52f // Cumulus
++            else -> 0.56f // Cumulus
+         }
+ 
+         var idx = 0
+@@ -84,27 +90,38 @@
+             val v = y.toFloat() / WEATHER_SIZE
+             for (x in 0 until WEATHER_SIZE) {
+                 val u = x.toFloat() / WEATHER_SIZE
+-                // Tileable multi-octave harmonic weather fronts
+-                val macro = tileableFbm2D(u, v, 3f, sX, sZ)
+-                val meso = tileableFbm2D(u, v, 7f, sX + 4.1f, sZ + 9.2f)
+-                val front = macro * 0.68f + meso * 0.32f
+-
+-                // Coverage shaped around user slider so 0.5 produces crisp isolated cloud fronts with blue sky gaps
+-                val covRaw = clamp01((front - (0.58f - baseCov * 0.44f)) * 2.65f + baseCov * 0.30f)
++
++                // Domain warp coordinates so weather fronts sweep organically instead of grid-aligned blobs
++                val warpU = (tileableFbm2D(u, v, 2f, sX + 1.7f, sZ + 3.3f) - 0.5f) * 0.24f
++                val warpV = (tileableFbm2D(u, v, 2f, sX + 8.9f, sZ + 5.1f) - 0.5f) * 0.24f
++                val wu = fract(u + warpU + 1f)
++                val wv = fract(v + warpV + 1f)
++
++                // Smart convective Worley cellular nuclei + multi-scale harmonic fronts
++                val cellMacro = tileableWorley2D(wu, wv, 4, sX + 2.3f, sZ + 4.7f)
++                val cellMeso = tileableWorley2D(wu, wv, 7, sX + 11.1f, sZ + 6.4f)
++                val fbmMacro = tileableFbm2D(wu, wv, 3f, sX, sZ)
++                val fbmMeso = tileableFbm2D(wu, wv, 6f, sX + 4.1f, sZ + 9.2f)
++
++                val convectiveField = cellMacro * 0.44f + fbmMacro * 0.34f + cellMeso * 0.14f + fbmMeso * 0.08f
++
++                // Intelligent threshold keeps crisp cloud banks separated by clean blue sky corridors
++                val threshold = 0.64f - baseCov * 0.46f
++                val covRaw = clamp01((convectiveField - threshold) * 2.85f + baseCov * 0.18f)
+                 val cov = covRaw * covRaw * (3f - 2f * covRaw)
+ 
+-                // Cloud type varies organically across meteorological fronts when AUTO
++                // Vary cloud formation type naturally across fronts when AUTO
+                 val typeMix = if (settings.cloudFormation == CloudFormation.AUTO) {
+-                    val stormBoost = if (settings.weather == WeatherPreset.STORM) 0.38f else 0f
+-                    clamp01(targetType * 0.65f + macro * 0.35f + stormBoost)
++                    val stormBoost = if (settings.weather == WeatherPreset.STORM) 0.40f else 0f
++                    clamp01(targetType * 0.60f + cellMacro * 0.25f + fbmMacro * 0.15f + stormBoost)
+                 } else {
+-                    clamp01(targetType * 0.88f + (meso - 0.5f) * 0.18f)
+-                }
+-
+-                // Precipitation concentrates in dense cloud cores
+-                val precip = clamp01(basePrecip * (0.35f + 0.95f * cov * macro))
+-                // Height/anvil scale
+-                val topScale = clamp01(0.42f + 0.42f * typeMix + 0.28f * cov)
++                    clamp01(targetType * 0.88f + (fbmMeso - 0.5f) * 0.18f)
++                }
++
++                // Precipitation concentrates inside taller convective cores
++                val precip = clamp01(basePrecip * (0.30f + 0.95f * cov * cellMacro))
++                // Smart height variation per cell so neighboring clouds have varied tower domes
++                val topScale = clamp01(0.32f + 0.48f * cellMacro + 0.28f * cov)
+ 
+                 out[idx++] = (cov * 255f).toInt().coerceIn(0, 255).toByte()
+                 out[idx++] = (typeMix * 255f).toInt().coerceIn(0, 255).toByte()
+@@ -136,14 +153,14 @@
+                     val h = (y + 0.5f) / VOXEL_Y
+                     val vIdx = (z * VOXEL_Y + y) * VOXEL_X + x
+ 
+-                    val baseFade = smoothstep(0.02f, 0.16f, h)
++                    val baseFade = smoothstep(0.01f, 0.12f, h)
+                     val maxH = when {
+-                        cloudType == 1 -> 0.62f
++                        cloudType == 1 -> 0.60f
+                         cloudType == 2 -> 0.94f
+                         cloudType == 3 -> 0.96f
+-                        else -> 0.48f + topScale * 0.46f
++                        else -> 0.46f + topScale * 0.48f
+                     }
+-                    val topFade = 1f - smoothstep(maxH - 0.18f, maxH + 0.04f, h)
++                    val topFade = 1f - smoothstep(maxH - 0.22f, maxH + 0.03f, h)
+                     val anvilBoost = if (cType > 0.72f && h > 0.68f) 0.25f * (1f - smoothstep(0.86f, 1.0f, h)) else 0f
+                     val d = clamp01((cov * baseFade * topFade + anvilBoost * cov) * settings.cloudDensity.coerceIn(0.25f, 1.6f))
+                     densityGrid[vIdx] = d
+@@ -171,7 +188,7 @@
+             for (y in 0 until VOXEL_Y) {
+                 for (x in 0 until VOXEL_X) {
+                     val vIdx = (z * VOXEL_Y + y) * VOXEL_X + x
+-                    if (densityGrid[vIdx] > 0.015f) {
++                    if (densityGrid[vIdx] > 0.012f) {
+                         sdfGrid[vIdx] = 0f
+                     } else {
+                         var minDist = 3.0f
+@@ -183,14 +200,14 @@
+                                 for (dx in -2..2) {
+                                     val nx = (x + dx + VOXEL_X) % VOXEL_X
+                                     val nIdx = (nz * VOXEL_Y + ny) * VOXEL_X + nx
+-                                    if (densityGrid[nIdx] > 0.015f) {
++                                    if (densityGrid[nIdx] > 0.012f) {
+                                         val dist = sqrt((dx * dx + dy * dy + dz * dz).toFloat())
+                                         if (dist < minDist) minDist = dist
+                                     }
+                                 }
+                             }
+                         }
+-                        sdfGrid[vIdx] = clamp01((minDist - 0.65f) / 2.5f)
++                        sdfGrid[vIdx] = clamp01((minDist - 0.70f) / 2.5f)
+                     }
+                 }
+             }
+@@ -205,6 +222,27 @@
+             out[byteIdx++] = (turbGrid[i] * 255f).toInt().coerceIn(0, 255).toByte()
+         }
+         return out
++    }
++
++    private fun tileableWorley2D(u: Float, v: Float, cells: Int, offX: Float, offY: Float): Float {
++        val px = u * cells
++        val py = v * cells
++        val cx = floor(px).toInt()
++        val cy = floor(py).toInt()
++        var minDist = 2.0f
++        for (dy in -1..1) {
++            for (dx in -1..1) {
++                val nx = ((cx + dx) % cells + cells) % cells
++                val ny = ((cy + dy) % cells + cells) % cells
++                val jx = hash2(nx.toFloat() + offX, ny.toFloat() + offY)
++                val jy = hash2(nx.toFloat() + offX + 13.7f, ny.toFloat() + offY + 29.3f)
++                val fx = (cx + dx) + jx - px
++                val fy = (cy + dy) + jy - py
++                val d = sqrt(fx * fx + fy * fy)
++                if (d < minDist) minDist = d
++            }
++        }
++        return clamp01(1.0f - minDist * 0.92f)
+     }
+ 
+     private fun tileableFbm2D(u: Float, v: Float, period: Float, offX: Float, offY: Float): Float {
