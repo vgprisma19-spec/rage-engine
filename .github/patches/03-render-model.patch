@@ -1,0 +1,31 @@
+diff --git a/app/src/main/java/com/example/model/RageModels.kt b/app/src/main/java/com/example/model/RageModels.kt
+--- a/app/src/main/java/com/example/model/RageModels.kt
++++ b/app/src/main/java/com/example/model/RageModels.kt
+@@ -298,7 +298,12 @@
+     val cloudShadows: Boolean = true,
+     val precipitation: Float = 0.08f,
+     val atmosphereRayleigh: Float = 1.0f,
+-    val atmosphereMie: Float = 1.0f
++    val atmosphereMie: Float = 1.0f,
++    val cloudSteps: Int = 0, // 0 = automático conforme o perfil de qualidade
++    val checkerboardClouds: Boolean = true,
++    val contactShadows: Boolean = true,
++    val gtaoEnabled: Boolean = true,
++    val ssrEnabled: Boolean = true
+ )
+ 
+ data class ExportSettings(
+@@ -494,7 +499,12 @@
+         cloudShadows = rs.cloudShadows,
+         precipitation = rs.precipitation.coerceIn(0f, 1f),
+         atmosphereRayleigh = rs.atmosphereRayleigh.coerceIn(0.2f, 2.5f),
+-        atmosphereMie = rs.atmosphereMie.coerceIn(0.1f, 3.0f)
++        atmosphereMie = rs.atmosphereMie.coerceIn(0.1f, 3.0f),
++        cloudSteps = if (rs.cloudSteps <= 0) 0 else rs.cloudSteps.coerceIn(12, 64),
++        checkerboardClouds = rs.checkerboardClouds,
++        contactShadows = rs.contactShadows,
++        gtaoEnabled = rs.gtaoEnabled,
++        ssrEnabled = rs.ssrEnabled
+     )
+     val assets = project.assets.map { asset ->
+         asset.copy(
