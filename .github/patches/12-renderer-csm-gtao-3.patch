@@ -1,7 +1,7 @@
 diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
 --- a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
 +++ b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
-@@ -671,20 +838,237 @@
+@@ -671,19 +838,237 @@
                  )
              ) continue
              val world = worldMatrixCache[obj.id] ?: continue
