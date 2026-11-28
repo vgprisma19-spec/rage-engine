@@ -8,7 +8,7 @@
     <string name="viewport_hint">Drag handles to transform · Drag to orbit · Pinch to zoom</string>
     <string name="play_mode_badge">RAGE PLAY MODE</string>
     <string name="play_mode_title">Game running</string>
-    <string name="play_mode_hint">Preview through the scene's primary camera</string>
+    <string name="play_mode_hint">Preview using the primary scene camera</string>
     <string name="play_mode_stop">Stop Play</string>
     <string name="empty_hierarchy">No objects found.</string>
     <string name="empty_inspector">Select a scene or hierarchy object to edit its properties.</string>

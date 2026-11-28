@@ -1399,7 +1399,7 @@ class RageGlRenderer(
                 ObjectKind.SQUARE_FORWARD, ObjectKind.UI_ELEMENT -> squareForwardMesh?.let { it.minBounds to it.maxBounds }
                 ObjectKind.PLANE -> planeMesh?.let { it.minBounds to it.maxBounds }
                 ObjectKind.TERRAIN -> terrainCache[obj.id]?.second?.let { it.minBounds to it.maxBounds }
-                ObjectKind.LIGHT, ObjectKind.EFFECT, ObjectKind.AUDIO_SOURCE, ObjectKind.AUDIO_LISTENER ->
+                ObjectKind.LIGHT, ObjectKind.EFFECT, ObjectKind.AUDIO_SOURCE, ObjectKind.AUDIO_LISTENER, ObjectKind.CAMERA ->
                     floatArrayOf(-0.35f, -0.35f, -0.35f) to floatArrayOf(0.35f, 0.35f, 0.35f)
                 ObjectKind.MODEL -> {
                     val parts = modelCache[obj.assetId]
