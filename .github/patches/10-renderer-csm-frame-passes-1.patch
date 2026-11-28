@@ -1,0 +1,270 @@
+diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
+--- a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
++++ b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
+@@ -71,16 +71,43 @@
+     private val viewProjMatrix = FloatArray(16)
+     private val invViewProjMatrix = FloatArray(16)
+     private val prevViewProjMatrix = FloatArray(16)
+-    private val lightSpaceMatrix = FloatArray(16)
++
++    // Cascaded Shadow Maps (up to 3 cascades) & Spot Shadow Maps (up to 2)
++    private val csmMatrices = Array(3) { FloatArray(16) }
++    private val csmTexelWorld = FloatArray(3) { 0.05f }
++    private val spotMatrices = Array(2) { FloatArray(16) }
++    private var activeCascadeCount = 3
++    private var activeCsmSize = 1024
++    private var activeSpotShadowCount = 0
++    private val activeSpotLightIndices = intArrayOf(-1, -1)
++    private var activeSpotSize = 512
++
++    // L1 SH GI & Reflection Probe AABB
++    private val sh0 = FloatArray(3)
++    private val sh1X = FloatArray(3)
++    private val sh1Y = FloatArray(3)
++    private val sh1Z = FloatArray(3)
++    private val probeCenter = floatArrayOf(0f, 3f, 0f)
++    private val probeBoxMin = floatArrayOf(-18f, -2f, -18f)
++    private val probeBoxMax = floatArrayOf(18f, 16f, 18f)
+ 
+     // Programs & GPU geometry
+     private var cloudRayProgram: GlProgram? = null
+     private var cloudTemporalProgram: GlProgram? = null
+     private var cloudCompositeProgram: GlProgram? = null
+     private var shadowProgram: GlProgram? = null
++    private var depthNormalProgram: GlProgram? = null
++    private var gtaoProgram: GlProgram? = null
+     private var pbrProgram: GlProgram? = null
++    private var ssrCompositeProgram: GlProgram? = null
+     private var unlitProgram: GlProgram? = null
+-    private var shadowFbo: ShadowFbo? = null
++
++    private var csmShadowFbos: Array<ShadowFbo>? = null
++    private var spotShadowFbos: Array<ShadowFbo>? = null
++    private var dummyShadowFbo: ShadowFbo? = null
++    private var depthNormalFbo: DepthNormalFbo? = null
++    private var gtaoFbo: ColorFbo? = null
++    private var compactHdrFbo: CompactHdrFbo? = null
+     private var cloudLowResFbo: ColorFbo? = null
+     private var cloudHistoryFboA: ColorFbo? = null
+     private var cloudHistoryFboB: ColorFbo? = null
+@@ -109,13 +136,14 @@
+     @Volatile var liveListenerForward: Vec3 = Vec3(0f, 0f, -1f)
+         private set
+ 
+-    // Nubis cloud textures & temporal history
++    // Nubis cloud textures, procedural cubemap probe & temporal history
+     private var cloudBaseTexId = 0
+     private var cloudDetailTexId = 0
+     private var cloudBlueNoiseTexId = 0
+     private var cloudTexturesReady = false
+     private val cloudSeed = (Math.random() * 65536.0).toFloat()
+     private val nubisSystem = NubisAtmosphereSystem(cloudSeed)
++    private val envCubemap = ProceduralEnvCubemap(32)
+     private var hasValidCloudHistory = false
+     private var historyIndex = 0
+     private var frameCounter = 0
+@@ -145,10 +173,18 @@
+             cloudTemporalProgram = GlProgram(RageShaders.QUAD_VERTEX, RageShaders.CLOUD_TEMPORAL_FRAGMENT)
+             cloudCompositeProgram = GlProgram(RageShaders.QUAD_VERTEX, RageShaders.CLOUD_COMPOSITE_FRAGMENT)
+             shadowProgram = GlProgram(RageShaders.SHADOW_VERTEX, RageShaders.SHADOW_FRAGMENT)
++            depthNormalProgram = GlProgram(RageShaders.DEPTH_NORMAL_VERTEX, RageShaders.DEPTH_NORMAL_FRAGMENT)
++            gtaoProgram = GlProgram(RageShaders.QUAD_VERTEX, RageShaders.GTAO_FRAGMENT)
+             pbrProgram = GlProgram(RageShaders.PBR_VERTEX, RageShaders.PBR_FRAGMENT)
++            ssrCompositeProgram = GlProgram(RageShaders.QUAD_VERTEX, RageShaders.SSR_COMPOSITE_FRAGMENT)
+             unlitProgram = GlProgram(RageShaders.UNLIT_VERTEX, RageShaders.UNLIT_FRAGMENT)
+ 
+-            shadowFbo = ShadowFbo(1024)
++            csmShadowFbos = arrayOf(ShadowFbo(1024), ShadowFbo(1024), ShadowFbo(1024))
++            spotShadowFbos = arrayOf(ShadowFbo(512), ShadowFbo(512))
++            dummyShadowFbo = ShadowFbo(4)
++            depthNormalFbo = DepthNormalFbo(320, 180)
++            gtaoFbo = ColorFbo(320, 180)
++            compactHdrFbo = CompactHdrFbo(320, 180)
+             cloudLowResFbo = ColorFbo(320, 180)
+             cloudHistoryFboA = ColorFbo(320, 180)
+             cloudHistoryFboB = ColorFbo(320, 180)
+@@ -233,6 +269,62 @@
+         GLES30.glViewport(0, 0, viewportW, viewportH)
+     }
+ 
++    fun releaseGlResources() {
++        cloudRayProgram?.dispose(); cloudRayProgram = null
++        cloudTemporalProgram?.dispose(); cloudTemporalProgram = null
++        cloudCompositeProgram?.dispose(); cloudCompositeProgram = null
++        shadowProgram?.dispose(); shadowProgram = null
++        depthNormalProgram?.dispose(); depthNormalProgram = null
++        gtaoProgram?.dispose(); gtaoProgram = null
++        pbrProgram?.dispose(); pbrProgram = null
++        ssrCompositeProgram?.dispose(); ssrCompositeProgram = null
++        unlitProgram?.dispose(); unlitProgram = null
++
++        csmShadowFbos?.forEach { it.dispose() }; csmShadowFbos = null
++        spotShadowFbos?.forEach { it.dispose() }; spotShadowFbos = null
++        dummyShadowFbo?.dispose(); dummyShadowFbo = null
++        depthNormalFbo?.dispose(); depthNormalFbo = null
++        gtaoFbo?.dispose(); gtaoFbo = null
++        compactHdrFbo?.dispose(); compactHdrFbo = null
++        cloudLowResFbo?.dispose(); cloudLowResFbo = null
++        cloudHistoryFboA?.dispose(); cloudHistoryFboA = null
++        cloudHistoryFboB?.dispose(); cloudHistoryFboB = null
++        fullscreenQuad?.dispose(); fullscreenQuad = null
++
++        cubeMesh?.dispose(); cubeMesh = null
++        sphereMesh?.dispose(); sphereMesh = null
++        cylinderMesh?.dispose(); cylinderMesh = null
++        coneMesh?.dispose(); coneMesh = null
++        circleMesh?.dispose(); circleMesh = null
++        torusMesh?.dispose(); torusMesh = null
++        capsuleMesh?.dispose(); capsuleMesh = null
++        halfCapsuleMesh?.dispose(); halfCapsuleMesh = null
++        squareMesh?.dispose(); squareMesh = null
++        squareForwardMesh?.dispose(); squareForwardMesh = null
++        planeMesh?.dispose(); planeMesh = null
++        lightMarkerMesh?.dispose(); lightMarkerMesh = null
++
++        gridLines?.dispose(); gridLines = null
++        axesLines?.dispose(); axesLines = null
++        gizmoAxisLines?.forEach { it.dispose() }; gizmoAxisLines = null
++        windEffectLines?.dispose(); windEffectLines = null
++        uiFrameLines?.dispose(); uiFrameLines = null
++
++        terrainCache.values.forEach { it.second.dispose() }
++        terrainCache.clear()
++        modelCache.values.flatten().forEach { it.mesh.dispose() }
++        modelCache.clear()
++        textureCache.clear()
++
++        cloudBaseTexId = 0
++        cloudDetailTexId = 0
++        cloudBlueNoiseTexId = 0
++        cloudTexturesReady = false
++        hasValidCloudHistory = false
++        nubisSystem.resetGlState()
++        envCubemap.dispose()
++    }
++
+     override fun onDrawFrame(gl: GL10?) {
+         val nowNs = System.nanoTime()
+         val delta = ((nowNs - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
+@@ -254,27 +346,51 @@
+         val (effWindX, effWindZ) = computeEffectiveWind(liveSettings, liveObjects)
+         val lightning = nubisSystem.computeStormLightning(liveSettings, elapsed)
+         nubisSystem.syncTexturesIfNeeded(liveSettings, envParams.cloudType)
+-
+-        // 1. Shadow depth pass
+-        val shadowSize = when (liveSettings.quality) {
+-            RenderQuality.PERFORMANCE, RenderQuality.BALANCED -> 1024
+-            RenderQuality.HIGH, RenderQuality.ULTRA, RenderQuality.EXTREME -> 2048
+-        }
+-        val fbo = shadowFbo
+-        if (fbo != null && liveSettings.shadows) {
+-            fbo.ensureSize(shadowSize)
+-            renderShadowPass(fbo, liveObjects, envParams.sunPos)
++        envCubemap.syncIfNeeded(
++            envParams.sunDir, envParams.sunColor, envParams.skyTop,
++            envParams.skyHorizon, envParams.hemiGround, envParams.storm
++        )
++        computeShProbeAndBounds(liveSettings, envParams, liveObjects)
++
++        val localLights = liveObjects.filter {
++            it.visible && it.type == ObjectKind.LIGHT && it.lightType != LightType.SUN
++        }.take(4)
++
++        // 1. Cascaded Sun Shadow Maps (2-3 cascades, texel-snapped, hardware PCF) + Spot Shadows (High+)
++        if (liveSettings.shadows) {
++            renderCsmShadowPasses(liveSettings, liveObjects, envParams.sunDir)
++            renderSpotShadowPasses(liveSettings, liveObjects, localLights)
+         } else {
+-            Matrix.setIdentityM(lightSpaceMatrix, 0)
+-        }
+-
+-        // 2. Low-res Nubis Volumetric Clouds + God Rays pass & Temporal Reprojection TAA
++            activeSpotShadowCount = 0
++            activeSpotLightIndices[0] = -1
++            activeSpotLightIndices[1] = -1
++        }
++
++        // 2. Half-res Depth+Normal Prepass + optional half-res GTAO (Contact Shadows / GTAO / SSR)
++        val needSsrPass = liveSettings.ssrEnabled &&
++            (liveSettings.quality == RenderQuality.ULTRA || liveSettings.quality == RenderQuality.EXTREME)
++        val needGtaoPass = liveSettings.gtaoEnabled &&
++            (liveSettings.quality == RenderQuality.HIGH || liveSettings.quality == RenderQuality.ULTRA || liveSettings.quality == RenderQuality.EXTREME)
++        val needContactPass = liveSettings.shadows && liveSettings.contactShadows &&
++            liveSettings.quality != RenderQuality.PERFORMANCE
++        val needDepthNormal = needContactPass || needGtaoPass || needSsrPass
++
++        var depthNormalReady = false
++        var gtaoReady = false
++        if (needDepthNormal) {
++            depthNormalReady = renderDepthNormalPrePass(liveObjects, liveAssets)
++            if (depthNormalReady && needGtaoPass) {
++                gtaoReady = renderGtaoPass()
++            }
++        }
++
++        // 3. 1/4-Res Checkerboard Nubis Volumetric Clouds + God Rays + TAA Reprojection
+         val cloudScale = when (liveSettings.quality) {
+             RenderQuality.PERFORMANCE -> 0.35f
+-            RenderQuality.BALANCED -> 0.50f
+-            RenderQuality.HIGH -> 0.60f
+-            RenderQuality.ULTRA -> 0.75f
+-            RenderQuality.EXTREME -> 1.0f
++            RenderQuality.BALANCED -> 0.50f // 1/4 of screen pixels
++            RenderQuality.HIGH -> 0.50f     // 1/4 of screen pixels
++            RenderQuality.ULTRA -> 0.625f
++            RenderQuality.EXTREME -> 0.75f
+         }
+         val cloudW = (viewportW * cloudScale).toInt().coerceAtLeast(64)
+         val cloudH = (viewportH * cloudScale).toInt().coerceAtLeast(64)
+@@ -282,9 +398,22 @@
+             liveSettings, envParams, effWindX, effWindZ, elapsed, lightning, cloudW, cloudH
+         )
+ 
+-        // 3. Main render pass (Hillaire Sky + Upscaled Nubis Clouds -> PBR Geometry -> Helpers)
+-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+-        GLES30.glViewport(0, 0, viewportW, viewportH)
++        // 4. Main render pass: direct to screen OR via compact R11F_G11F_B10F / RGB10_A2 HDR FBO for SSR
++        val hdrFbo = compactHdrFbo
++        val useHdrSsrComposite = needSsrPass && depthNormalReady && hdrFbo != null && ssrCompositeProgram != null
++        var renderedIntoHdr = false
++        if (useHdrSsrComposite && hdrFbo != null) {
++            hdrFbo.ensureSize(viewportW, viewportH)
++            if (hdrFbo.isComplete) {
++                hdrFbo.bind()
++                renderedIntoHdr = true
++            }
++        }
++        if (!renderedIntoHdr) {
++            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
++            GLES30.glViewport(0, 0, viewportW, viewportH)
++        }
++
+         GLES30.glDepthMask(true)
+         GLES30.glColorMask(true, true, true, true)
+         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+@@ -292,15 +421,22 @@
+         GLES30.glClearColor(0.082f, 0.114f, 0.137f, 1f)
+         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+ 
+-        renderSkyAndCloudsComposite(liveSettings, envParams, lightning, cloudTexId)
++        val outputLinearHdr = if (renderedIntoHdr) 1 else 0
++        renderSkyAndCloudsComposite(liveSettings, envParams, lightning, cloudTexId, outputLinearHdr)
+         renderPbrObjects(
+-            liveObjects, liveAssets, liveSettings, liveSelected, envParams,
+-            effWindX, effWindZ, elapsed, lightning
++            liveObjects, liveAssets, liveSettings, liveSelected, envParams, localLights,
++            effWindX, effWindZ, elapsed, lightning, depthNormalReady && needContactPass, gtaoReady, outputLinearHdr
+         )
+ 
+         if (!playing && showGrid) {
+             renderGridAndAxes()
+         }
++
++        if (renderedIntoHdr && hdrFbo != null) {
++            hdrFbo.unbind(viewportW, viewportH)
++            renderSsrCompositePass(hdrFbo, liveSettings)
++        }
++
+         if (!playing && liveSelected != null && tool != TransformTool.SELECT) {
+             renderTransformGizmo(liveSelected)
+         }
