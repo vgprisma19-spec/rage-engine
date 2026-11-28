@@ -1,7 +1,7 @@
 diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
 --- a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
 +++ b/app/src/main/java/com/example/engine3d/RageGlRenderer.kt
-@@ -838,19 +1075,237 @@
+@@ -838,20 +1075,237 @@
                  )
              ) continue
              val world = worldMatrixCache[obj.id] ?: continue
@@ -19,6 +19,7 @@ diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/
          }
 -
 -        GLES30.glCullFace(GLES30.GL_BACK)
+-        GLES30.glDisable(GLES30.GL_CULL_FACE)
 +    }
 +
 +    private fun renderCsmShadowPasses(settings: RenderSettings, liveObjects: List<SceneObject>, sunDir: FloatArray) {
@@ -200,7 +201,8 @@ diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/
 +            capsuleMesh?.draw()
 +        }
 +
-         fbo.unbind(viewportW, viewportH)
+-        fbo.unbind(viewportW, viewportH)
++        fbo.unbind(viewportW, viewportH)
 +        return true
 +    }
 +
