@@ -165,10 +165,11 @@ diff --git a/app/src/main/java/com/example/engine3d/RageGlRenderer.kt b/app/src/
          GLES30.glUniform1i(prog.loc("uLocalLightCount"), localLights.size)
          for ((idx, light) in localLights.withIndex()) {
              val lw = worldMatrixCache[light.id] ?: continue
-@@ -1040,5 +1496,44 @@
+@@ -1040,6 +1496,44 @@
              GLES30.glUniform1i(prog.loc("uHasAoMap"), 0)
              capsuleMesh?.draw()
          }
+-    }
 +    }
 +
 +    private fun renderSsrCompositePass(hdrFbo: CompactHdrFbo, settings: RenderSettings) {
