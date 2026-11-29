@@ -132,9 +132,23 @@ class RageGlRenderer(
     private var activeGizmoAxis = -1 // 0=X, 1=Y, 2=Z
     private var gizmoDragStartParam = 0f
     private var gizmoInitialTransform: TransformSnapshot? = null
+    private var physicsWorld: RagePhysicsWorld? = null
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
+            // EGL may recreate the context; names from the previous context must not be reused.
+            textureCache.clear()
+            modelCache.clear()
+            terrainCache.clear()
+            worldMatrixCache.clear()
+            cloudBaseTexId = 0
+            cloudDetailTexId = 0
+            cloudBlueNoiseTexId = 0
+            cloudTexturesReady = false
+            nubisSystem.onGlContextLost()
+            hasValidCloudHistory = false
+            historyIndex = 0
+            lastFrameNs = System.nanoTime()
             GLES30.glEnable(GLES30.GL_DEPTH_TEST)
             GLES30.glDepthFunc(GLES30.GL_LEQUAL)
             GLES30.glClearColor(0.082f, 0.114f, 0.137f, 1f)
@@ -242,12 +256,17 @@ class RageGlRenderer(
         lastFrameNs = nowNs
         val elapsed = ((nowNs - startTimeNs) / 1_000_000_000.0).toFloat()
 
-        val liveObjects = objects
+        val sceneObjects = objects
         val liveAssets = assets
         val liveSettings = renderSettings
         val liveSelected = selectedId
 
-        handlePlayModeTransition()
+        handlePlayModeTransition(sceneObjects)
+        val liveObjects = if (playing) {
+            physicsWorld?.step(sceneObjects, delta)?.objects ?: sceneObjects
+        } else {
+            sceneObjects
+        }
         computeWorldMatrices(liveObjects)
         if (!updateCameraMatrices(liveObjects)) {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
@@ -273,7 +292,7 @@ class RageGlRenderer(
         val fbo = shadowFbo
         if (fbo != null && liveSettings.shadows) {
             fbo.ensureSize(shadowSize)
-            renderShadowPass(fbo, liveObjects, envParams.sunPos)
+            renderShadowPass(fbo, liveObjects, envParams.sunPos, liveAssets)
         } else {
             Matrix.setIdentityM(lightSpaceMatrix, 0)
         }
@@ -341,12 +360,15 @@ class RageGlRenderer(
         liveListenerForward = Vec3(dir[0], dir[1], dir[2])
     }
 
-    private fun handlePlayModeTransition() {
+    private fun handlePlayModeTransition(sceneObjects: List<SceneObject>) {
         if (!playTransitionPending) return
         playTransitionPending = false
         if (playing) {
             savedCamSnapshot = camPos.copyOf() to camTarget.copyOf()
+            physicsWorld = RagePhysicsWorld().also { it.initialize(sceneObjects) }
         } else {
+            // Runtime body poses are transient; the authored editor scene was never mutated.
+            physicsWorld = null
             savedCamSnapshot?.let { (savedPos, savedTarget) ->
                 camTarget = savedTarget.copyOf()
                 val dx = savedPos[0] - savedTarget[0]
@@ -655,7 +677,12 @@ class RageGlRenderer(
         )
     }
 
-    private fun renderShadowPass(fbo: ShadowFbo, liveObjects: List<SceneObject>, sunPos: FloatArray) {
+    private fun renderShadowPass(
+        fbo: ShadowFbo,
+        liveObjects: List<SceneObject>,
+        sunPos: FloatArray,
+        liveAssets: List<ProjectAsset>
+    ) {
         val prog = shadowProgram ?: return
         val sunDir = sunPos.copyOf().also { Math3D.normalize3(it) }
         val lightView = FloatArray(16)
@@ -690,7 +717,7 @@ class RageGlRenderer(
             val world = worldMatrixCache[obj.id] ?: continue
             Matrix.multiplyMM(lightMvp, 0, lightSpaceMatrix, 0, world, 0)
             GLES30.glUniformMatrix4fv(mvpLoc, 1, false, lightMvp, 0)
-            drawObjectGeometry(obj)
+            drawObjectGeometry(obj, liveAssets)
         }
         GLES30.glCullFace(GLES30.GL_BACK)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -1032,7 +1059,7 @@ class RageGlRenderer(
                 GLES30.glUniform1f(roughLoc, obj.roughness ?: 0.72f)
                 GLES30.glUniform1f(metalLoc, obj.metalness ?: 0.05f)
                 bindTextureSlot(prog, "uHasBaseMap", "uBaseMap", 0, obj.textureAssetId, liveAssets)
-                drawObjectGeometry(obj)
+                drawObjectGeometry(obj, liveAssets)
             }
         }
 
@@ -1153,7 +1180,7 @@ class RageGlRenderer(
         }
     }
 
-    private fun drawObjectGeometry(obj: SceneObject) {
+    private fun drawObjectGeometry(obj: SceneObject, liveAssets: List<ProjectAsset>) {
         when (obj.type) {
             ObjectKind.CUBE -> cubeMesh?.draw()
             ObjectKind.SPHERE -> sphereMesh?.draw()
@@ -1168,7 +1195,7 @@ class RageGlRenderer(
             ObjectKind.PLANE -> planeMesh?.draw()
             ObjectKind.TERRAIN -> terrainCache[obj.id]?.second?.draw()
             ObjectKind.MODEL -> {
-                val parts = modelCache[obj.assetId] ?: return
+                val parts = getOrLoadModelParts(obj.assetId, liveAssets)
                 for (p in parts) p.mesh.draw()
             }
             ObjectKind.GROUP, ObjectKind.LIGHT, ObjectKind.UI_ELEMENT,
@@ -1233,6 +1260,12 @@ class RageGlRenderer(
         }
         modelCache[cacheKey] = built
         return built
+    }
+
+    private fun findCachedModelParts(assetId: String?): List<CachedModelPart>? {
+        if (assetId.isNullOrBlank()) return null
+        val prefix = "$assetId@"
+        return modelCache.entries.firstOrNull { it.key.startsWith(prefix) }?.value
     }
 
     private fun renderGridAndAxes() {
@@ -1402,7 +1435,7 @@ class RageGlRenderer(
                 ObjectKind.LIGHT, ObjectKind.EFFECT, ObjectKind.AUDIO_SOURCE, ObjectKind.AUDIO_LISTENER, ObjectKind.CAMERA ->
                     floatArrayOf(-0.35f, -0.35f, -0.35f) to floatArrayOf(0.35f, 0.35f, 0.35f)
                 ObjectKind.MODEL -> {
-                    val parts = modelCache[obj.assetId]
+                    val parts = findCachedModelParts(obj.assetId)
                     if (!parts.isNullOrEmpty()) {
                         parts.first().mesh.minBounds to parts.first().mesh.maxBounds
                     } else null

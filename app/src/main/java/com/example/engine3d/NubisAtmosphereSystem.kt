@@ -28,9 +28,17 @@ class NubisAtmosphereSystem(private val seed: Float) {
 
     private var lastSignature: String = ""
 
+    /** Called after EGL recreates the GL context; the old texture names are no longer valid. */
+    fun onGlContextLost() {
+        weatherMapTexId = 0
+        voxelGridTexId = 0
+        lastSignature = ""
+    }
+
     fun syncTexturesIfNeeded(settings: RenderSettings, cloudType: Int) {
         val sig = "${settings.weather.wireName}|${settings.cloudFormation.wireName}|$cloudType|" +
-            "${(settings.cloudCoverage * 100).toInt()}|${(settings.precipitation * 100).toInt()}"
+            "${(settings.cloudCoverage * 100).toInt()}|${settings.cloudDensity.toBits()}|" +
+            "${(settings.precipitation * 100).toInt()}"
         if (sig == lastSignature && weatherMapTexId != 0 && voxelGridTexId != 0) return
         lastSignature = sig
 
