@@ -28,6 +28,19 @@ jobs:
           unzip -q RAGE-Engine-Cloud-Photorealism-Updated.zip -d .
           chmod +x RAGE-Engine-Photorealism-Updated/gradlew
 
+      - name: Generate temporary debug keystore
+        working-directory: RAGE-Engine-Photorealism-Updated
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Build debug APK
         working-directory: RAGE-Engine-Photorealism-Updated
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
