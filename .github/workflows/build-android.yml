@@ -1,0 +1,43 @@
+name: Build RAGE Engine APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'RAGE-Engine-Cloud-Photorealism-Updated.zip'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extract Android project
+        run: |
+          unzip -q RAGE-Engine-Cloud-Photorealism-Updated.zip
+          test -f RAGE-Engine-Photorealism-Updated/gradlew
+          chmod +x RAGE-Engine-Photorealism-Updated/gradlew
+
+      - name: Build debug APK
+        working-directory: RAGE-Engine-Photorealism-Updated
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RAGE-Engine-debug-APK
+          path: RAGE-Engine-Photorealism-Updated/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
