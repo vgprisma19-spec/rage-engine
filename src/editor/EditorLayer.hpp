@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace rage {
 
@@ -22,6 +23,16 @@ private:
   enum class GizmoMode { Translate, Rotate, Scale };
   enum class GizmoAxis { None, X, Y, Z };
 
+  struct TransformCommand {
+    std::uint64_t entityId{0};
+    glm::vec3 beforePosition{0.0F};
+    glm::vec3 beforeRotation{0.0F};
+    glm::vec3 beforeScale{1.0F};
+    glm::vec3 afterPosition{0.0F};
+    glm::vec3 afterRotation{0.0F};
+    glm::vec3 afterScale{1.0F};
+  };
+
   void renderToolbar(Scene&);
   void renderHierarchy(Scene&, float, float);
   void renderInspector(Scene&, float, float, float);
@@ -29,6 +40,7 @@ private:
   void renderContentBrowser(float, float, float, float);
   void saveScene(const Scene&);
   void loadScene(Scene&);
+  void applyTransformCommand(Scene&, const TransformCommand&, bool useAfter);
 
   std::uint64_t selectedEntity_{0};
   std::string statusMessage_{"Workspace ready"};
@@ -50,6 +62,8 @@ private:
   float gizmoScreenLength_{1.0F};
   float gizmoStartAngle_{0.0F};
   bool gizmoDragging_{false};
+  std::vector<TransformCommand> undoHistory_;
+  std::vector<TransformCommand> redoHistory_;
 
   bool viewportHovered_{false};
   bool selectionInitialized_{false};
