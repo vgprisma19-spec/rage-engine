@@ -14,8 +14,10 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Scene rendering is clipped to the editor viewport's actual framebuffer rectangle.
 - Procedural 3D ground grid and colored world axes (X red, Y green, Z blue).
 - Click-to-select picking against transformed instances of the current unit-cube mesh, including object rotation and scale.
-- Selected-object outline and interactive Move / Rotate / Scale axis gizmos.
-- Ctrl+Z / Ctrl+Y undo and redo for transform-gizmo operations.
+- Selected-object bounds outline and interactive Move / Rotate / Scale axis and XY/XZ/YZ plane handles.
+- World and Local transform spaces; snapping controls for translation, rotation and scale.
+- Ctrl+Z / Ctrl+Y scene history for gizmo transforms, Inspector edits, entity creation/deletion and OBJ imports.
+- Native Windows OBJ import, GPU mesh buffers, triangle-accurate viewport picking and scene reload.
 
 ## Viewport controls
 
@@ -29,15 +31,19 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - **Left Ctrl:** move faster.
 - **Left Shift:** descend slowly when not panning.
 
-## Selection and transform tools
+## Selection, transform tools and model import
 
 - Click a visible mesh in the viewport to select it; click empty space to clear selection.
-- **MOVE / ROTATE / SCALE** buttons choose the active transform tool.
-- Drag the red X, green Y or blue Z handle to modify the selected entity.
+- **MOVE / ROTATE / SCALE** choose the active transform tool.
+- Drag red X, green Y or blue Z axis handles, or the XY/XZ/YZ plane handles.
+- **WORLD / LOCAL** switches gizmo orientation between global axes and the selected object's rotation basis.
+- Enable **SNAP** to quantize translation, rotation or scale using the visible step value.
 - The Inspector remains synchronized with the selected entity's transform.
-- **Ctrl+Z / Ctrl+Y:** undo / redo the last gizmo transform.
+- **Ctrl+Z / Ctrl+Y:** undo / redo gizmo edits, Inspector edits, entity create/delete and OBJ import operations.
+- In Content Browser → MODELS, choose **IMPORT OBJ** to copy a Wavefront OBJ into `Assets/Models` and create a scene entity.
+- Imported OBJ meshes are rendered with dedicated Vulkan vertex/index buffers and selected by ray/triangle intersection.
 
-The current ray picker tests the editor's existing unit-cube primitive in each entity's transformed local space. General imported-mesh picking and component-specific gizmos will be added with the asset pipeline and component system. Undo/redo currently records gizmo transforms; Inspector field edits and entity create/delete operations are not yet in the command history.
+This milestone imports Wavefront OBJ geometry (positions, normals and polygon faces triangulated on import). FBX, glTF, MTL material extraction and texture assignment are not supported yet. The imported OBJ asset path is stored in the scene file and reloaded when the scene is opened.
 
 ## Build requirements
 
