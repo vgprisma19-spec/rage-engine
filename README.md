@@ -12,6 +12,7 @@ This branch starts the PC architecture as a clean C++20/Vulkan foundation. The p
 - Swapchain, image views, render pass, graphics pipeline, framebuffers, command buffers, and frame synchronization.
 - Window resize/minimize recovery.
 - First shader-driven triangle draw, proving the graphics queue and presentation path.
+- Build packaging copies SPIR-V shaders into a `shaders/` folder next to `RAGEEditor.exe`; runtime loading is independent of the build machine's absolute paths.
 - Dockable editor UI, mesh rendering, depth buffer, frame graph, and 3D scene viewport are still upcoming.
 
 ## Requirements
@@ -29,6 +30,8 @@ Run from a Visual Studio 2022 Developer PowerShell:
     cmake --preset windows-x64-release
     cmake --build --preset build-release
     .\out\build\windows-x64-release\Release\RAGEEditor.exe
+
+Keep the generated `shaders` folder beside `RAGEEditor.exe` when moving or packaging the executable.
 
 ## Architecture direction
 
@@ -61,4 +64,4 @@ Run from a Visual Studio 2022 Developer PowerShell:
 - Dynamic resolution and temporal accumulation where beneficial.
 - Baseline rendering must work on mainstream Vulkan GPUs.
 
-This is an architectural bootstrap, not a finished engine. The next implementation step is the Vulkan swapchain and a rendered viewport.
+This is an architectural bootstrap, not a finished engine. The next implementation step is PC 0.3: renderer hardening, a depth buffer, and the first camera-controlled 3D scene.
