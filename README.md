@@ -13,6 +13,9 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Free-fly, orbit, pan, focus and wheel-zoom camera navigation.
 - Scene rendering is clipped to the editor viewport's actual framebuffer rectangle.
 - Procedural 3D ground grid and colored world axes (X red, Y green, Z blue).
+- Click-to-select picking against transformed instances of the current unit-cube mesh, including object rotation and scale.
+- Selected-object outline and interactive Move / Rotate / Scale axis gizmos.
+- Ctrl+Z / Ctrl+Y undo and redo for transform-gizmo operations.
 
 ## Viewport controls
 
@@ -25,6 +28,16 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - **F:** focus the selected scene object.
 - **Left Ctrl:** move faster.
 - **Left Shift:** descend slowly when not panning.
+
+## Selection and transform tools
+
+- Click a visible mesh in the viewport to select it; click empty space to clear selection.
+- **MOVE / ROTATE / SCALE** buttons choose the active transform tool.
+- Drag the red X, green Y or blue Z handle to modify the selected entity.
+- The Inspector remains synchronized with the selected entity's transform.
+- **Ctrl+Z / Ctrl+Y:** undo / redo the last gizmo transform.
+
+The current ray picker tests the editor's existing unit-cube primitive in each entity's transformed local space. General imported-mesh picking and component-specific gizmos will be added with the asset pipeline and component system. Undo/redo currently records gizmo transforms; Inspector field edits and entity create/delete operations are not yet in the command history.
 
 ## Build requirements
 
