@@ -52,6 +52,7 @@ private:
   bool gizmoDragging_{false};
 
   bool viewportHovered_{false};
+  bool selectionInitialized_{false};
   bool initialized_{false};
 };
 
