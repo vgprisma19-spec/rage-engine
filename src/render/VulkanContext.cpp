@@ -854,7 +854,8 @@ bool VulkanContext::createSyncObjects() {
 }
 
 bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint32_t imageIndex,
-                                         float viewportAspect, std::span<const RenderInstance> instances) {
+                                         float viewportAspect, const glm::vec4& viewportRect,
+                                         std::span<const RenderInstance> instances) {
   VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   if (!checkVk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer")) return false;
 
@@ -873,16 +874,39 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   vkCmdBeginRenderPass(commandBuffer, &renderInfo, VK_SUBPASS_CONTENTS_INLINE);
   vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline_);
 
+  const float framebufferWidth = static_cast<float>(swapchainExtent_.width);
+  const float framebufferHeight = static_cast<float>(swapchainExtent_.height);
+  const bool hasViewport = viewportRect.z > 1.0F && viewportRect.w > 1.0F;
+
+  const float viewportX = hasViewport
+    ? std::clamp(viewportRect.x, 0.0F, std::max(framebufferWidth - 1.0F, 0.0F)) : 0.0F;
+  const float viewportY = hasViewport
+    ? std::clamp(viewportRect.y, 0.0F, std::max(framebufferHeight - 1.0F, 0.0F)) : 0.0F;
+  const float viewportRight = hasViewport
+    ? std::clamp(viewportRect.x + viewportRect.z, viewportX + 1.0F, framebufferWidth)
+    : framebufferWidth;
+  const float viewportBottom = hasViewport
+    ? std::clamp(viewportRect.y + viewportRect.w, viewportY + 1.0F, framebufferHeight)
+    : framebufferHeight;
+
   VkViewport viewport{};
-  viewport.x = 0.0F;
-  viewport.y = 0.0F;
-  viewport.width = static_cast<float>(swapchainExtent_.width);
-  viewport.height = static_cast<float>(swapchainExtent_.height);
+  viewport.x = viewportX;
+  viewport.y = viewportY;
+  viewport.width = viewportRight - viewportX;
+  viewport.height = viewportBottom - viewportY;
   viewport.minDepth = 0.0F;
   viewport.maxDepth = 1.0F;
   vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 
-  VkRect2D scissor{{0, 0}, swapchainExtent_};
+  const auto scissorX = static_cast<std::int32_t>(std::floor(viewportX));
+  const auto scissorY = static_cast<std::int32_t>(std::floor(viewportY));
+  const auto scissorRight = static_cast<std::uint32_t>(std::ceil(viewportRight));
+  const auto scissorBottom = static_cast<std::uint32_t>(std::ceil(viewportBottom));
+  VkRect2D scissor{
+    {scissorX, scissorY},
+    {std::max(1U, scissorRight - static_cast<std::uint32_t>(scissorX)),
+     std::max(1U, scissorBottom - static_cast<std::uint32_t>(scissorY))}
+  };
   vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
   const VkDeviceSize vertexOffset = 0;
@@ -908,8 +932,8 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
 }
 
 bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float deltaSeconds,
-                              bool viewportHovered, float viewportAspect, const glm::vec3& focusPoint,
-                              std::span<const RenderInstance> instances) {
+                              bool viewportHovered, float viewportAspect, const glm::vec4& viewportRect,
+                              const glm::vec3& focusPoint, std::span<const RenderInstance> instances) {
   if (!initialized_) return false;
   const ImGuiIO& io = ImGui::GetIO();
   const bool allowKeyboard = viewportHovered && !io.WantCaptureKeyboard;
@@ -931,7 +955,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float
 
   if (!checkVk(vkResetFences(device_, 1, &inFlightFences_[currentFrame_]), "vkResetFences")) return false;
   if (!checkVk(vkResetCommandBuffer(commandBuffers_[currentFrame_], 0), "vkResetCommandBuffer")) return false;
-  if (!recordCommandBuffer(commandBuffers_[currentFrame_], imageIndex, viewportAspect, instances)) return false;
+  if (!recordCommandBuffer(commandBuffers_[currentFrame_], imageIndex, viewportAspect, viewportRect, instances)) return false;
 
   const VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
   VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
