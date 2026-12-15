@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 5,
   "cmakeMinimumRequired": { "major": 3, "minor": 24, "patch": 0 },
   "configurePresets": [
     { "name": "windows-x64-release", "generator": "Visual Studio 17 2022", "architecture": "x64", "binaryDir": "${sourceDir}/out/build/windows-x64-release", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "RAGE_BUILD_EDITOR": "ON" } },
