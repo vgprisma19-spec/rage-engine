@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RAGEEngine VERSION 0.7.0 LANGUAGES CXX)
+project(RAGEEngine VERSION 0.8.0 LANGUAGES CXX)
 option(RAGE_BUILD_EDITOR "Build the RAGE desktop editor" ON)
 option(RAGE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 set(CMAKE_CXX_STANDARD 20)
