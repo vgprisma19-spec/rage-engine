@@ -1,6 +1,10 @@
 #include "editor/EditorLayer.hpp"
 
 #include <imgui.h>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <commdlg.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -13,6 +17,8 @@
 #include <filesystem>
 #include <limits>
 #include <vector>
+#include <optional>
+#include <string_view>
 
 namespace rage {
 namespace {
@@ -62,14 +68,18 @@ void setTheme() {
   colors[ImGuiCol_CheckMark] = {0.70F, 0.58F, 1.0F, 1.0F};
 }
 
+glm::mat4 entityRotationMatrix(const Entity& entity) {
+  glm::mat4 rotation{1.0F};
+  rotation = glm::rotate(rotation, glm::radians(entity.transform.rotation.x), {1.0F, 0.0F, 0.0F});
+  rotation = glm::rotate(rotation, glm::radians(entity.transform.rotation.y), {0.0F, 1.0F, 0.0F});
+  rotation = glm::rotate(rotation, glm::radians(entity.transform.rotation.z), {0.0F, 0.0F, 1.0F});
+  return rotation;
+}
+
 glm::mat4 entityModelMatrix(const Entity& entity) {
-  glm::mat4 model{1.0F};
-  model = glm::translate(model, entity.transform.position);
-  model = glm::rotate(model, glm::radians(entity.transform.rotation.x), {1.0F, 0.0F, 0.0F});
-  model = glm::rotate(model, glm::radians(entity.transform.rotation.y), {0.0F, 1.0F, 0.0F});
-  model = glm::rotate(model, glm::radians(entity.transform.rotation.z), {0.0F, 0.0F, 1.0F});
-  model = glm::scale(model, entity.transform.scale);
-  return model;
+  glm::mat4 model = glm::translate(glm::mat4(1.0F), entity.transform.position);
+  model *= entityRotationMatrix(entity);
+  return glm::scale(model, entity.transform.scale);
 }
 
 glm::vec3 axisVector(int index) {
@@ -140,28 +150,48 @@ bool buildMouseRay(const Camera& camera, float aspect,
          std::isfinite(rayDirection.z);
 }
 
-bool intersectUnitBox(const glm::vec3& origin, const glm::vec3& direction, float& hitDistance) {
+bool intersectAabb(const glm::vec3& origin, const glm::vec3& direction,
+                  const glm::vec3& boundsMin, const glm::vec3& boundsMax,
+                  float& hitDistance) {
   float tMin = 0.0F;
   float tMax = std::numeric_limits<float>::max();
-
   for (int axis = 0; axis < 3; ++axis) {
     const float o = origin[axis];
     const float d = direction[axis];
     if (std::abs(d) < 0.000001F) {
-      if (o < -1.0F || o > 1.0F) return false;
+      if (o < boundsMin[axis] || o > boundsMax[axis]) return false;
       continue;
     }
-
-    float t1 = (-1.0F - o) / d;
-    float t2 = ( 1.0F - o) / d;
+    float t1 = (boundsMin[axis] - o) / d;
+    float t2 = (boundsMax[axis] - o) / d;
     if (t1 > t2) std::swap(t1, t2);
     tMin = std::max(tMin, t1);
     tMax = std::min(tMax, t2);
     if (tMin > tMax) return false;
   }
-
   hitDistance = tMin;
   return tMax >= 0.0F;
+}
+
+bool intersectTriangle(const glm::vec3& origin, const glm::vec3& direction,
+                       const glm::vec3& a, const glm::vec3& b, const glm::vec3& c,
+                       float& hitDistance) {
+  const glm::vec3 edge1 = b - a;
+  const glm::vec3 edge2 = c - a;
+  const glm::vec3 p = glm::cross(direction, edge2);
+  const float determinant = glm::dot(edge1, p);
+  if (std::abs(determinant) < 0.000001F) return false;
+  const float inverseDeterminant = 1.0F / determinant;
+  const glm::vec3 t = origin - a;
+  const float u = glm::dot(t, p) * inverseDeterminant;
+  if (u < 0.0F || u > 1.0F) return false;
+  const glm::vec3 q = glm::cross(t, edge1);
+  const float v = glm::dot(direction, q) * inverseDeterminant;
+  if (v < 0.0F || u + v > 1.0F) return false;
+  const float distance = glm::dot(edge2, q) * inverseDeterminant;
+  if (distance < 0.0F) return false;
+  hitDistance = distance;
+  return true;
 }
 
 std::uint64_t pickEntity(const Scene& scene, const Camera& camera, float aspect,
@@ -177,7 +207,6 @@ std::uint64_t pickEntity(const Scene& scene, const Camera& camera, float aspect,
 
   for (const auto& entity : scene.entities()) {
     if (!entity.visible || entity.kind != EntityKind::Mesh) continue;
-
     if (std::abs(entity.transform.scale.x) < 0.000001F ||
         std::abs(entity.transform.scale.y) < 0.000001F ||
         std::abs(entity.transform.scale.z) < 0.000001F) continue;
@@ -185,14 +214,85 @@ std::uint64_t pickEntity(const Scene& scene, const Camera& camera, float aspect,
     const glm::mat4 inverseModel = glm::inverse(entityModelMatrix(entity));
     const glm::vec3 localOrigin = glm::vec3(inverseModel * glm::vec4(rayOrigin, 1.0F));
     const glm::vec3 localDirection = glm::vec3(inverseModel * glm::vec4(rayDirection, 0.0F));
-    float hitDistance = 0.0F;
-    if (intersectUnitBox(localOrigin, localDirection, hitDistance) &&
-        hitDistance >= 0.0F && hitDistance < nearest) {
-      nearest = hitDistance;
+    const glm::vec3 boundsMin = entity.mesh ? entity.mesh->boundsMin : glm::vec3(-1.0F);
+    const glm::vec3 boundsMax = entity.mesh ? entity.mesh->boundsMax : glm::vec3(1.0F);
+
+    float boundsHit = 0.0F;
+    if (!intersectAabb(localOrigin, localDirection, boundsMin, boundsMax, boundsHit) ||
+        boundsHit >= nearest) continue;
+
+    float objectHit = std::numeric_limits<float>::max();
+    if (entity.mesh) {
+      const auto& geometry = *entity.mesh;
+      for (std::size_t index = 0; index + 2 < geometry.indices.size(); index += 3) {
+        const auto ia = geometry.indices[index];
+        const auto ib = geometry.indices[index + 1];
+        const auto ic = geometry.indices[index + 2];
+        if (ia >= geometry.vertices.size() || ib >= geometry.vertices.size() ||
+            ic >= geometry.vertices.size()) continue;
+        float triangleHit = 0.0F;
+        if (intersectTriangle(localOrigin, localDirection,
+                              geometry.vertices[ia].position,
+                              geometry.vertices[ib].position,
+                              geometry.vertices[ic].position, triangleHit)) {
+          objectHit = std::min(objectHit, triangleHit);
+        }
+      }
+    } else {
+      objectHit = boundsHit;
+    }
+
+    if (objectHit < nearest) {
+      nearest = objectHit;
       pickedId = entity.id;
     }
   }
   return pickedId;
+}
+
+bool intersectMouseRayPlane(const Camera& camera, float aspect,
+                            const ImVec2& mouse, const ImVec2& viewportPosition,
+                            const ImVec2& viewportSize, const glm::vec3& planePoint,
+                            const glm::vec3& planeNormal, glm::vec3& hitPoint) {
+  glm::vec3 origin{0.0F};
+  glm::vec3 direction{0.0F};
+  if (!buildMouseRay(camera, aspect, mouse, viewportPosition, viewportSize, origin, direction)) {
+    return false;
+  }
+  const float denominator = glm::dot(direction, planeNormal);
+  if (std::abs(denominator) < 0.00001F) return false;
+  const float distance = glm::dot(planePoint - origin, planeNormal) / denominator;
+  if (distance < 0.0F) return false;
+  hitPoint = origin + direction * distance;
+  return true;
+}
+
+bool pointInQuad(const ImVec2& point, const std::array<ImVec2, 4>& quad) {
+  float previousSign = 0.0F;
+  for (std::size_t index = 0; index < quad.size(); ++index) {
+    const ImVec2& a = quad[index];
+    const ImVec2& b = quad[(index + 1) % quad.size()];
+    const float cross = (b.x - a.x) * (point.y - a.y) -
+                        (b.y - a.y) * (point.x - a.x);
+    if (std::abs(cross) < 0.001F) continue;
+    if (previousSign == 0.0F) previousSign = cross;
+    else if ((previousSign < 0.0F) != (cross < 0.0F)) return false;
+  }
+  return true;
+}
+
+std::optional<std::filesystem::path> chooseObjFile() {
+  std::array<wchar_t, 32768> filename{};
+  const wchar_t filter[] = L"Wavefront OBJ (*.obj)\0*.obj\0All files (*.*)\0*.*\0\0";
+  OPENFILENAMEW dialog{};
+  dialog.lStructSize = sizeof(dialog);
+  dialog.lpstrFilter = filter;
+  dialog.lpstrFile = filename.data();
+  dialog.nMaxFile = static_cast<DWORD>(filename.size());
+  dialog.lpstrTitle = L"Import a 3D model into RAGE";
+  dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+  if (!GetOpenFileNameW(&dialog)) return std::nullopt;
+  return std::filesystem::path(filename.data());
 }
 
 struct GizmoAxisVisual {
