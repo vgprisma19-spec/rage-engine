@@ -12,6 +12,8 @@
 #include <utility>
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/matrix_decompose.hpp>
+#include <glm/gtx/quaternion.hpp>
 
 namespace rage {
 namespace {
@@ -180,16 +182,61 @@ std::string portableAssetPath(const std::filesystem::path& path) {
 
 } // namespace
 
+namespace {
+
+glm::mat4 makeTransformMatrix(const TransformComponent& transform) {
+  glm::mat4 matrix{1.0F};
+  matrix = glm::translate(matrix, transform.position);
+  matrix = glm::rotate(matrix, glm::radians(transform.rotation.x), {1.0F, 0.0F, 0.0F});
+  matrix = glm::rotate(matrix, glm::radians(transform.rotation.y), {0.0F, 1.0F, 0.0F});
+  matrix = glm::rotate(matrix, glm::radians(transform.rotation.z), {0.0F, 0.0F, 1.0F});
+  return glm::scale(matrix, transform.scale);
+}
+
+bool decomposeTransform(const glm::mat4& matrix, TransformComponent& transform) {
+  glm::vec3 skew{0.0F};
+  glm::vec4 perspective{0.0F};
+  glm::quat orientation{1.0F, 0.0F, 0.0F, 0.0F};
+  if (!glm::decompose(matrix, transform.scale, orientation,
+                      transform.position, skew, perspective)) {
+    return false;
+  }
+  transform.rotation = glm::degrees(glm::eulerAngles(orientation));
+  return true;
+}
+
+} // namespace
+
 Entity& Scene::createEntity(std::string name, EntityKind kind) {
   Entity entity;
   entity.id = nextId_++;
   entity.name = name.empty() ? "Entity" : std::move(name);
   entity.kind = kind;
+  if (kind == EntityKind::Mesh) entity.meshRenderer.emplace();
+  if (kind == EntityKind::Camera) entity.camera.emplace();
+  if (kind == EntityKind::DirectionalLight) entity.directionalLight.emplace();
   entities_.push_back(std::move(entity));
   return entities_.back();
 }
 
 bool Scene::destroyEntity(std::uint64_t id) {
+  Entity* removing = findEntity(id);
+  if (!removing) return false;
+
+  const std::uint64_t newParent = removing->parentId;
+  const auto children = childrenOf(id);
+  for (const auto childId : children) {
+    Entity* child = findEntity(childId);
+    if (!child) continue;
+    const glm::mat4 childWorld = worldMatrix(childId);
+    const glm::mat4 parentWorld = newParent != 0 ? worldMatrix(newParent) : glm::mat4(1.0F);
+    TransformComponent preserved;
+    if (decomposeTransform(glm::inverse(parentWorld) * childWorld, preserved)) {
+      child->transform = preserved;
+    }
+    child->parentId = newParent;
+  }
+
   const auto it = std::find_if(entities_.begin(), entities_.end(),
                                [id](const Entity& entity) { return entity.id == id; });
   if (it == entities_.end()) return false;
@@ -209,19 +256,80 @@ const Entity* Scene::findEntity(std::uint64_t id) const {
   return it == entities_.end() ? nullptr : &*it;
 }
 
+glm::mat4 Scene::localMatrix(std::uint64_t id) const {
+  const Entity* entity = findEntity(id);
+  return entity ? makeTransformMatrix(entity->transform) : glm::mat4(1.0F);
+}
+
+glm::mat4 Scene::worldMatrixRecursive(std::uint64_t id,
+                                      std::vector<std::uint64_t>& visiting,
+                                      unsigned int depth) const {
+  if (id == 0 || depth > 128 ||
+      std::find(visiting.begin(), visiting.end(), id) != visiting.end()) {
+    return glm::mat4(1.0F);
+  }
+  const Entity* entity = findEntity(id);
+  if (!entity) return glm::mat4(1.0F);
+
+  visiting.push_back(id);
+  const glm::mat4 local = makeTransformMatrix(entity->transform);
+  const glm::mat4 world = entity->parentId == 0
+    ? local : worldMatrixRecursive(entity->parentId, visiting, depth + 1U) * local;
+  visiting.pop_back();
+  return world;
+}
+
+glm::mat4 Scene::worldMatrix(std::uint64_t id) const {
+  std::vector<std::uint64_t> visiting;
+  visiting.reserve(16);
+  return worldMatrixRecursive(id, visiting, 0);
+}
+
+glm::vec3 Scene::worldPosition(std::uint64_t id) const {
+  return glm::vec3(worldMatrix(id)[3]);
+}
+
+std::vector<std::uint64_t> Scene::childrenOf(std::uint64_t parentId) const {
+  std::vector<std::uint64_t> result;
+  for (const auto& entity : entities_) {
+    if (entity.parentId == parentId) result.push_back(entity.id);
+  }
+  return result;
+}
+
+bool Scene::setParent(std::uint64_t childId, std::uint64_t parentId,
+                      bool keepWorldTransform) {
+  Entity* child = findEntity(childId);
+  if (!child || childId == parentId) return false;
+  if (parentId != 0 && !findEntity(parentId)) return false;
+
+  std::uint64_t cursor = parentId;
+  unsigned int depth = 0;
+  while (cursor != 0 && depth++ < 128) {
+    if (cursor == childId) return false;
+    const Entity* ancestor = findEntity(cursor);
+    if (!ancestor) return false;
+    cursor = ancestor->parentId;
+  }
+  if (cursor != 0 || child->parentId == parentId) return false;
+
+  const glm::mat4 oldWorld = keepWorldTransform ? worldMatrix(childId) : glm::mat4(1.0F);
+  const glm::mat4 parentWorld = parentId != 0 ? worldMatrix(parentId) : glm::mat4(1.0F);
+  if (keepWorldTransform) {
+    TransformComponent newLocal;
+    if (!decomposeTransform(glm::inverse(parentWorld) * oldWorld, newLocal)) return false;
+    child->transform = newLocal;
+  }
+  child->parentId = parentId;
+  return true;
+}
+
 std::vector<RenderInstance> Scene::renderInstances() const {
   std::vector<RenderInstance> result;
   result.reserve(entities_.size());
   for (const auto& entity : entities_) {
-    if (!entity.visible || entity.kind != EntityKind::Mesh) continue;
-
-    glm::mat4 model{1.0F};
-    model = glm::translate(model, entity.transform.position);
-    model = glm::rotate(model, glm::radians(entity.transform.rotation.x), {1, 0, 0});
-    model = glm::rotate(model, glm::radians(entity.transform.rotation.y), {0, 1, 0});
-    model = glm::rotate(model, glm::radians(entity.transform.rotation.z), {0, 0, 1});
-    model = glm::scale(model, entity.transform.scale);
-    result.push_back({model, entity.id, entity.mesh});
+    if (!entity.visible || !entity.meshRenderer) continue;
+    result.push_back({worldMatrix(entity.id), entity.id, entity.meshRenderer->geometry});
   }
   return result;
 }
@@ -240,8 +348,9 @@ bool Scene::importObj(const std::filesystem::path& path, std::string* error) {
   try {
     auto geometry = loadObjGeometry(path);
     Entity& entity = createEntity(path.stem().string(), EntityKind::Mesh);
-    entity.assetPath = portableAssetPath(path);
-    entity.mesh = std::move(geometry);
+    if (!entity.meshRenderer) entity.meshRenderer.emplace();
+    entity.meshRenderer->assetPath = portableAssetPath(path);
+    entity.meshRenderer->geometry = std::move(geometry);
     return true;
   } catch (const std::exception& exception) {
     if (error) *error = exception.what();
@@ -253,15 +362,43 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
   try {
     Json root;
     root["format"] = "RAGE Scene";
-    root["version"] = 2;
+    root["version"] = 3;
     root["entities"] = Json::array();
+
     for (const auto& entity : entities_) {
+      Json components = Json::object();
+      if (entity.meshRenderer) {
+        components["meshRenderer"] = {
+          {"assetPath", entity.meshRenderer->assetPath},
+          {"tint", toJson(entity.meshRenderer->tint)},
+          {"castShadows", entity.meshRenderer->castShadows},
+          {"receiveShadows", entity.meshRenderer->receiveShadows}
+        };
+      }
+      if (entity.camera) {
+        components["camera"] = {
+          {"fieldOfView", entity.camera->fieldOfView},
+          {"nearClip", entity.camera->nearClip},
+          {"farClip", entity.camera->farClip},
+          {"primary", entity.camera->primary}
+        };
+      }
+      if (entity.directionalLight) {
+        components["directionalLight"] = {
+          {"direction", toJson(entity.directionalLight->direction)},
+          {"color", toJson(entity.directionalLight->color)},
+          {"intensity", entity.directionalLight->intensity},
+          {"castShadows", entity.directionalLight->castShadows}
+        };
+      }
+
       root["entities"].push_back({
         {"id", entity.id},
         {"name", entity.name},
         {"kind", static_cast<int>(entity.kind)},
+        {"parentId", entity.parentId},
         {"visible", entity.visible},
-        {"assetPath", entity.assetPath},
+        {"components", std::move(components)},
         {"transform", {
           {"position", toJson(entity.transform.position)},
           {"rotation", toJson(entity.transform.rotation)},
@@ -300,7 +437,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     input >> root;
     const int version = root.value("version", 0);
     if (!root.is_object() || root.value("format", std::string{}) != "RAGE Scene" ||
-        (version != 1 && version != 2) || !root.contains("entities") ||
+        (version < 1 || version > 3) || !root.contains("entities") ||
         !root["entities"].is_array()) {
       throw std::runtime_error("Unsupported or invalid RAGE scene.");
     }
@@ -317,19 +454,60 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
       entity.name = item.value("name", std::string("Entity"));
       entity.kind = parseKind(item.at("kind"));
       entity.visible = item.value("visible", true);
-      entity.assetPath = item.value("assetPath", std::string{});
+      entity.parentId = version >= 3 ? item.value("parentId", std::uint64_t{0}) : 0;
 
       const auto& transform = item.at("transform");
       entity.transform.position = fromJson(transform.value("position", Json{}), glm::vec3(0.0F));
       entity.transform.rotation = fromJson(transform.value("rotation", Json{}), glm::vec3(0.0F));
       entity.transform.scale = fromJson(transform.value("scale", Json{}), glm::vec3(1.0F));
 
-      if (!entity.assetPath.empty()) {
-        const std::filesystem::path assetPath(entity.assetPath);
-        if (assetPath.extension() != ".obj" && assetPath.extension() != ".OBJ") {
-          throw std::runtime_error("This build can reload OBJ assets only: " + entity.assetPath);
+      if (version < 3) {
+        if (entity.kind == EntityKind::Mesh) entity.meshRenderer.emplace();
+        if (entity.kind == EntityKind::Camera) entity.camera.emplace();
+        if (entity.kind == EntityKind::DirectionalLight) entity.directionalLight.emplace();
+
+        const std::string assetPath = item.value("assetPath", std::string{});
+        if (!assetPath.empty()) {
+          if (!entity.meshRenderer) entity.meshRenderer.emplace();
+          entity.meshRenderer->assetPath = assetPath;
         }
-        entity.mesh = loadObjGeometry(assetPath);
+      } else {
+        const Json components = item.value("components", Json::object());
+        if (components.contains("meshRenderer")) {
+          const auto& component = components["meshRenderer"];
+          entity.meshRenderer.emplace();
+          entity.meshRenderer->assetPath = component.value("assetPath", std::string{});
+          entity.meshRenderer->tint = fromJson(component.value("tint", Json{}), glm::vec3(1.0F));
+          entity.meshRenderer->castShadows = component.value("castShadows", true);
+          entity.meshRenderer->receiveShadows = component.value("receiveShadows", true);
+        }
+        if (components.contains("camera")) {
+          const auto& component = components["camera"];
+          entity.camera.emplace();
+          entity.camera->fieldOfView = component.value("fieldOfView", 60.0F);
+          entity.camera->nearClip = component.value("nearClip", 0.1F);
+          entity.camera->farClip = component.value("farClip", 1000.0F);
+          entity.camera->primary = component.value("primary", false);
+        }
+        if (components.contains("directionalLight")) {
+          const auto& component = components["directionalLight"];
+          entity.directionalLight.emplace();
+          entity.directionalLight->direction = fromJson(
+            component.value("direction", Json{}), glm::vec3(-0.4F, -1.0F, -0.3F));
+          entity.directionalLight->color = fromJson(
+            component.value("color", Json{}), glm::vec3(1.0F));
+          entity.directionalLight->intensity = component.value("intensity", 1.0F);
+          entity.directionalLight->castShadows = component.value("castShadows", true);
+        }
+      }
+
+      if (entity.meshRenderer && !entity.meshRenderer->assetPath.empty()) {
+        const std::filesystem::path assetPath(entity.meshRenderer->assetPath);
+        if (assetPath.extension() != ".obj" && assetPath.extension() != ".OBJ") {
+          throw std::runtime_error("This build can reload OBJ assets only: " +
+                                   entity.meshRenderer->assetPath);
+        }
+        entity.meshRenderer->geometry = loadObjGeometry(assetPath);
       }
 
       maximumId = std::max(maximumId, entity.id);
@@ -338,6 +516,29 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
 
     std::sort(loadedEntities.begin(), loadedEntities.end(),
               [](const Entity& a, const Entity& b) { return a.id < b.id; });
+
+    // Validate all parent references and reject cycles before replacing the live scene.
+    for (const auto& entity : loadedEntities) {
+      if (entity.parentId == 0) continue;
+      const auto parentIt = std::find_if(loadedEntities.begin(), loadedEntities.end(),
+        [&entity](const Entity& candidate) { return candidate.id == entity.parentId; });
+      if (parentIt == loadedEntities.end() || entity.parentId == entity.id) {
+        throw std::runtime_error("Scene contains an invalid parent reference.");
+      }
+      std::uint64_t cursor = entity.parentId;
+      unsigned int depth = 0;
+      while (cursor != 0 && depth++ <= loadedEntities.size()) {
+        if (cursor == entity.id) throw std::runtime_error("Scene hierarchy contains a cycle.");
+        const auto current = std::find_if(loadedEntities.begin(), loadedEntities.end(),
+          [cursor](const Entity& candidate) { return candidate.id == cursor; });
+        if (current == loadedEntities.end()) break;
+        cursor = current->parentId;
+      }
+      if (depth > loadedEntities.size() + 1U) {
+        throw std::runtime_error("Scene hierarchy exceeds the maximum depth.");
+      }
+    }
+
     entities_ = std::move(loadedEntities);
     nextId_ = maximumId + 1;
     if (nextId_ == 0) nextId_ = 1;
