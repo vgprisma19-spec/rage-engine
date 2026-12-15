@@ -136,7 +136,8 @@ bool buildMouseRay(const Camera& camera, float aspect,
   farPoint /= farPoint.w;
   rayOrigin = glm::vec3(nearPoint);
   rayDirection = glm::normalize(glm::vec3(farPoint - nearPoint));
-  return glm::all(glm::isfinite(rayDirection));
+  return std::isfinite(rayDirection.x) && std::isfinite(rayDirection.y) &&
+         std::isfinite(rayDirection.z);
 }
 
 bool intersectUnitBox(const glm::vec3& origin, const glm::vec3& direction, float& hitDistance) {
@@ -176,6 +177,10 @@ std::uint64_t pickEntity(const Scene& scene, const Camera& camera, float aspect,
 
   for (const auto& entity : scene.entities()) {
     if (!entity.visible || entity.kind != EntityKind::Mesh) continue;
+
+    if (std::abs(entity.transform.scale.x) < 0.000001F ||
+        std::abs(entity.transform.scale.y) < 0.000001F ||
+        std::abs(entity.transform.scale.z) < 0.000001F) continue;
 
     const glm::mat4 inverseModel = glm::inverse(entityModelMatrix(entity));
     const glm::vec3 localOrigin = glm::vec3(inverseModel * glm::vec4(rayOrigin, 1.0F));
@@ -245,8 +250,9 @@ void EditorLayer::render(Scene& scene, const Camera& camera) {
   viewportAspect_ = viewportWidth / viewportHeight;
   viewportHovered_ = false;
 
-  if (selectedEntity_ == 0 && !scene.entities().empty()) {
-    selectedEntity_ = scene.entities().front().id;
+  if (!selectionInitialized_) {
+    selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
+    selectionInitialized_ = true;
   }
 
   renderToolbar(scene);
@@ -655,6 +661,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
     } else {
       selectedEntity_ = pickEntity(scene, camera, viewportAspect_, mouse,
                                    viewportPosition, viewportSize);
+      selectionInitialized_ = true;
       gizmoDragging_ = false;
       gizmoDragAxis_ = GizmoAxis::None;
     }
@@ -751,6 +758,7 @@ void EditorLayer::loadScene(Scene& scene) {
   std::string error;
   if (scene.load(scenePath_, &error)) {
     selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
+    selectionInitialized_ = true;
     gizmoDragging_ = false;
     gizmoDragAxis_ = GizmoAxis::None;
     statusMessage_ = "Loaded " + scenePath_;
