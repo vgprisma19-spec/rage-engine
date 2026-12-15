@@ -38,6 +38,7 @@ private:
   bool createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
                     VkMemoryPropertyFlags properties, VkBuffer& buffer,
                     VkDeviceMemory& memory);
+  bool copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size);
   bool createSwapchain(GLFWwindow* window);
   bool createImageViews();
   bool createDepthResources();

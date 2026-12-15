@@ -26,27 +26,57 @@ constexpr const char* kSwapchainExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
 struct Vertex {
   glm::vec3 position;
   glm::vec3 color;
+  glm::vec3 normal;
 };
 
-constexpr std::array<Vertex, 8> kCubeVertices{{
-  {{-1.0F, -1.0F, -1.0F}, {0.90F, 0.24F, 0.18F}},
-  {{ 1.0F, -1.0F, -1.0F}, {0.95F, 0.58F, 0.16F}},
-  {{ 1.0F,  1.0F, -1.0F}, {0.96F, 0.82F, 0.28F}},
-  {{-1.0F,  1.0F, -1.0F}, {0.28F, 0.72F, 0.88F}},
-  {{-1.0F, -1.0F,  1.0F}, {0.32F, 0.56F, 0.95F}},
-  {{ 1.0F, -1.0F,  1.0F}, {0.48F, 0.86F, 0.62F}},
-  {{ 1.0F,  1.0F,  1.0F}, {0.78F, 0.42F, 0.92F}},
-  {{-1.0F,  1.0F,  1.0F}, {0.82F, 0.86F, 0.94F}}
+constexpr std::array<Vertex, 24> kCubeVertices{{
+  // Negative Z face
+  {{-1.0F, -1.0F, -1.0F}, {0.34F, 0.39F, 0.44F}, {0.0F, 0.0F, -1.0F}},
+  {{ 1.0F, -1.0F, -1.0F}, {0.34F, 0.39F, 0.44F}, {0.0F, 0.0F, -1.0F}},
+  {{ 1.0F,  1.0F, -1.0F}, {0.34F, 0.39F, 0.44F}, {0.0F, 0.0F, -1.0F}},
+  {{-1.0F,  1.0F, -1.0F}, {0.34F, 0.39F, 0.44F}, {0.0F, 0.0F, -1.0F}},
+  // Positive Z face
+  {{-1.0F, -1.0F,  1.0F}, {0.43F, 0.49F, 0.55F}, {0.0F, 0.0F,  1.0F}},
+  {{ 1.0F, -1.0F,  1.0F}, {0.43F, 0.49F, 0.55F}, {0.0F, 0.0F,  1.0F}},
+  {{ 1.0F,  1.0F,  1.0F}, {0.43F, 0.49F, 0.55F}, {0.0F, 0.0F,  1.0F}},
+  {{-1.0F,  1.0F,  1.0F}, {0.43F, 0.49F, 0.55F}, {0.0F, 0.0F,  1.0F}},
+  // Negative Y face
+  {{-1.0F, -1.0F, -1.0F}, {0.25F, 0.29F, 0.34F}, {0.0F, -1.0F, 0.0F}},
+  {{ 1.0F, -1.0F, -1.0F}, {0.25F, 0.29F, 0.34F}, {0.0F, -1.0F, 0.0F}},
+  {{ 1.0F, -1.0F,  1.0F}, {0.25F, 0.29F, 0.34F}, {0.0F, -1.0F, 0.0F}},
+  {{-1.0F, -1.0F,  1.0F}, {0.25F, 0.29F, 0.34F}, {0.0F, -1.0F, 0.0F}},
+  // Positive Y face
+  {{-1.0F,  1.0F, -1.0F}, {0.62F, 0.67F, 0.70F}, {0.0F,  1.0F, 0.0F}},
+  {{ 1.0F,  1.0F, -1.0F}, {0.62F, 0.67F, 0.70F}, {0.0F,  1.0F, 0.0F}},
+  {{ 1.0F,  1.0F,  1.0F}, {0.62F, 0.67F, 0.70F}, {0.0F,  1.0F, 0.0F}},
+  {{-1.0F,  1.0F,  1.0F}, {0.62F, 0.67F, 0.70F}, {0.0F,  1.0F, 0.0F}},
+  // Negative X face
+  {{-1.0F, -1.0F, -1.0F}, {0.29F, 0.34F, 0.39F}, {-1.0F, 0.0F, 0.0F}},
+  {{-1.0F, -1.0F,  1.0F}, {0.29F, 0.34F, 0.39F}, {-1.0F, 0.0F, 0.0F}},
+  {{-1.0F,  1.0F,  1.0F}, {0.29F, 0.34F, 0.39F}, {-1.0F, 0.0F, 0.0F}},
+  {{-1.0F,  1.0F, -1.0F}, {0.29F, 0.34F, 0.39F}, {-1.0F, 0.0F, 0.0F}},
+  // Positive X face
+  {{ 1.0F, -1.0F, -1.0F}, {0.51F, 0.56F, 0.60F}, {1.0F, 0.0F, 0.0F}},
+  {{ 1.0F,  1.0F, -1.0F}, {0.51F, 0.56F, 0.60F}, {1.0F, 0.0F, 0.0F}},
+  {{ 1.0F,  1.0F,  1.0F}, {0.51F, 0.56F, 0.60F}, {1.0F, 0.0F, 0.0F}},
+  {{ 1.0F, -1.0F,  1.0F}, {0.51F, 0.56F, 0.60F}, {1.0F, 0.0F, 0.0F}}
 }};
 
 constexpr std::array<std::uint16_t, 36> kCubeIndices{{
   0, 2, 1, 0, 3, 2,
   4, 5, 6, 4, 6, 7,
-  0, 1, 5, 0, 5, 4,
-  3, 7, 6, 3, 6, 2,
-  0, 4, 7, 0, 7, 3,
-  1, 2, 6, 1, 6, 5
+  8, 9, 10, 8, 10, 11,
+  12, 15, 14, 12, 14, 13,
+  16, 17, 18, 16, 18, 19,
+  20, 21, 22, 20, 22, 23
 }};
+
+struct TransformPushConstants {
+  glm::mat4 modelViewProjection;
+  glm::mat4 model;
+};
+static_assert(sizeof(TransformPushConstants) == 128,
+              "Transform push constants must fit Vulkan's guaranteed 128-byte limit.");
 
 struct SwapchainSupport {
   VkSurfaceCapabilitiesKHR capabilities{};
@@ -166,11 +196,12 @@ VulkanContext::~VulkanContext() {
 bool VulkanContext::initialize(GLFWwindow* window) {
   if (!window || !createInstance()) return false;
   if (!checkVk(glfwCreateWindowSurface(instance_, window, nullptr, &surface_), "glfwCreateWindowSurface")) return false;
-  if (!selectPhysicalDevice() || !createLogicalDevice() || !createGeometryBuffers()) return false;
+  if (!selectPhysicalDevice() || !createLogicalDevice()) return false;
 
   if (!createSwapchain(window) || !createImageViews() || !createDepthResources() ||
       !createRenderPass() || !createGraphicsPipeline() || !createFramebuffers() ||
-      !createCommandPool() || !createCommandBuffers() || !createSyncObjects()) {
+      !createCommandPool() || !createGeometryBuffers() ||
+      !createCommandBuffers() || !createSyncObjects()) {
     return false;
   }
 
@@ -311,7 +342,7 @@ bool VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
   try {
     allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits, properties);
   } catch (const std::exception& error) {
-    std::cerr << error.what() << '\n';
+    std::cerr << error.what() << '\\n';
     vkDestroyBuffer(device_, buffer, nullptr);
     buffer = VK_NULL_HANDLE;
     return false;
@@ -322,29 +353,96 @@ bool VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
     buffer = VK_NULL_HANDLE;
     return false;
   }
-  if (!checkVk(vkBindBufferMemory(device_, buffer, memory, 0), "vkBindBufferMemory")) return false;
+  if (!checkVk(vkBindBufferMemory(device_, buffer, memory, 0), "vkBindBufferMemory")) {
+    vkFreeMemory(device_, memory, nullptr);
+    vkDestroyBuffer(device_, buffer, nullptr);
+    memory = VK_NULL_HANDLE;
+    buffer = VK_NULL_HANDLE;
+    return false;
+  }
   return true;
 }
 
-bool VulkanContext::createGeometryBuffers() {
-  const VkDeviceSize vertexSize = sizeof(kCubeVertices);
-  if (!createBuffer(vertexSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                    vertexBuffer_, vertexBufferMemory_)) return false;
+bool VulkanContext::copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size) {
+  VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+  VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+  allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+  allocation.commandPool = commandPool_;
+  allocation.commandBufferCount = 1;
+  if (!checkVk(vkAllocateCommandBuffers(device_, &allocation, &commandBuffer),
+               "vkAllocateCommandBuffers(copy)")) return false;
 
-  void* mapped = nullptr;
-  if (!checkVk(vkMapMemory(device_, vertexBufferMemory_, 0, vertexSize, 0, &mapped), "vkMapMemory(vertex)")) return false;
-  std::memcpy(mapped, kCubeVertices.data(), static_cast<std::size_t>(vertexSize));
-  vkUnmapMemory(device_, vertexBufferMemory_);
+  VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+  begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  bool success = checkVk(vkBeginCommandBuffer(commandBuffer, &begin), "vkBeginCommandBuffer(copy)");
+  if (success) {
+    VkBufferCopy region{};
+    region.size = size;
+    vkCmdCopyBuffer(commandBuffer, source, destination, 1, &region);
+    success = checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer(copy)");
+  }
+
+  if (success) {
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &commandBuffer;
+    success = checkVk(vkQueueSubmit(graphicsQueue_, 1, &submit, VK_NULL_HANDLE),
+                      "vkQueueSubmit(copy)");
+    if (success) success = checkVk(vkQueueWaitIdle(graphicsQueue_), "vkQueueWaitIdle(copy)");
+  }
+
+  vkFreeCommandBuffers(device_, commandPool_, 1, &commandBuffer);
+  return success;
+}
+
+bool VulkanContext::createGeometryBuffers() {
+  const auto uploadBuffer = [this](const void* sourceData, VkDeviceSize size,
+                                   VkBufferUsageFlags finalUsage, const char* label,
+                                   VkBuffer& destination, VkDeviceMemory& destinationMemory) {
+    VkBuffer stagingBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+    if (!createBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                      stagingBuffer, stagingMemory)) return false;
+
+    void* mapped = nullptr;
+    if (!checkVk(vkMapMemory(device_, stagingMemory, 0, size, 0, &mapped), "vkMapMemory(staging)")) {
+      vkDestroyBuffer(device_, stagingBuffer, nullptr);
+      vkFreeMemory(device_, stagingMemory, nullptr);
+      return false;
+    }
+    std::memcpy(mapped, sourceData, static_cast<std::size_t>(size));
+    vkUnmapMemory(device_, stagingMemory);
+
+    if (!createBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | finalUsage,
+                      VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, destination, destinationMemory)) {
+      vkDestroyBuffer(device_, stagingBuffer, nullptr);
+      vkFreeMemory(device_, stagingMemory, nullptr);
+      return false;
+    }
+
+    const bool copied = copyBuffer(stagingBuffer, destination, size);
+    vkDestroyBuffer(device_, stagingBuffer, nullptr);
+    vkFreeMemory(device_, stagingMemory, nullptr);
+
+    if (!copied) {
+      std::cerr << "Failed to upload " << label << " to device-local memory.\\n";
+      vkDestroyBuffer(device_, destination, nullptr);
+      vkFreeMemory(device_, destinationMemory, nullptr);
+      destination = VK_NULL_HANDLE;
+      destinationMemory = VK_NULL_HANDLE;
+      return false;
+    }
+    return true;
+  };
+
+  const VkDeviceSize vertexSize = sizeof(kCubeVertices);
+  if (!uploadBuffer(kCubeVertices.data(), vertexSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                    "cube vertex buffer", vertexBuffer_, vertexBufferMemory_)) return false;
 
   const VkDeviceSize indexSize = sizeof(kCubeIndices);
-  if (!createBuffer(indexSize, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                    indexBuffer_, indexBufferMemory_)) return false;
-  mapped = nullptr;
-  if (!checkVk(vkMapMemory(device_, indexBufferMemory_, 0, indexSize, 0, &mapped), "vkMapMemory(index)")) return false;
-  std::memcpy(mapped, kCubeIndices.data(), static_cast<std::size_t>(indexSize));
-  vkUnmapMemory(device_, indexBufferMemory_);
+  if (!uploadBuffer(kCubeIndices.data(), indexSize, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                    "cube index buffer", indexBuffer_, indexBufferMemory_)) return false;
 
   indexCount_ = static_cast<std::uint32_t>(kCubeIndices.size());
   return true;
@@ -605,7 +703,8 @@ bool VulkanContext::createGraphicsPipeline() {
   binding.binding = 0;
   binding.stride = sizeof(Vertex);
   binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-  std::array<VkVertexInputAttributeDescription, 2> attributes{};
+
+  std::array<VkVertexInputAttributeDescription, 3> attributes{};
   attributes[0].location = 0;
   attributes[0].binding = 0;
   attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
@@ -614,6 +713,10 @@ bool VulkanContext::createGraphicsPipeline() {
   attributes[1].binding = 0;
   attributes[1].format = VK_FORMAT_R32G32B32_SFLOAT;
   attributes[1].offset = static_cast<std::uint32_t>(offsetof(Vertex, color));
+  attributes[2].location = 2;
+  attributes[2].binding = 0;
+  attributes[2].format = VK_FORMAT_R32G32B32_SFLOAT;
+  attributes[2].offset = static_cast<std::uint32_t>(offsetof(Vertex, normal));
 
   VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
   vertexInput.vertexBindingDescriptionCount = 1;
@@ -664,7 +767,7 @@ bool VulkanContext::createGraphicsPipeline() {
   VkPushConstantRange pushRange{};
   pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
   pushRange.offset = 0;
-  pushRange.size = sizeof(glm::mat4);
+  pushRange.size = sizeof(TransformPushConstants);
   VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   layoutInfo.pushConstantRangeCount = 1;
   layoutInfo.pPushConstantRanges = &pushRange;
@@ -783,11 +886,11 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   const float aspect = static_cast<float>(swapchainExtent_.width) /
                        static_cast<float>(std::max(swapchainExtent_.height, 1U));
   const glm::mat4 viewProjection = camera_.viewProjection(aspect);
-  const glm::mat4 model = glm::rotate(glm::mat4(1.0F), animationTime_ * 0.35F,
+  const glm::mat4 model = glm::rotate(glm::mat4(1.0F), animationTime_ * 0.25F,
                                       glm::vec3(0.0F, 1.0F, 0.0F));
-  const glm::mat4 mvp = viewProjection * model;
+  const TransformPushConstants transforms{viewProjection * model, model};
   vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
-                     0, sizeof(glm::mat4), &mvp);
+                     0, sizeof(TransformPushConstants), &transforms);
   vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
 
   vkCmdEndRenderPass(commandBuffer);

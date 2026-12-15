@@ -10,7 +10,7 @@ Engine::~Engine() {
 }
 
 bool Engine::initialize() {
-  if (!window_.create("RAGE Engine | PC Edition 0.3", 1600, 900)) {
+  if (!window_.create("RAGE Engine | PC Edition 0.4", 1600, 900)) {
     return false;
   }
 
@@ -20,7 +20,7 @@ bool Engine::initialize() {
   }
 
   initialized_ = true;
-  std::cout << "RAGE PC Edition 0.3 initialized. Vulkan device: "
+  std::cout << "RAGE PC Edition 0.4 initialized. Vulkan device: "
             << graphics_.deviceName() << '\n';
   std::cout << "Camera: WASD move, Q/E down/up, hold right mouse to look.\n";
   return true;
