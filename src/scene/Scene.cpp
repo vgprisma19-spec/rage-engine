@@ -212,6 +212,12 @@ bool decomposeTransform(const glm::mat4& matrix, TransformComponent& transform) 
                       transform.position, skew, perspective)) {
     return false;
   }
+  // TransformComponent stores TRS only. Reject matrices that would require shear
+  // instead of silently changing the child's world shape when reparented.
+  if (std::abs(skew.x) > 0.001F || std::abs(skew.y) > 0.001F ||
+      std::abs(skew.z) > 0.001F) {
+    return false;
+  }
   transform.rotation = glm::degrees(glm::eulerAngles(orientation));
   return true;
 }
@@ -239,15 +245,25 @@ bool Scene::destroyEntity(std::uint64_t id) {
 
   const std::uint64_t newParent = removing->parentId;
   const auto children = childrenOf(id);
+  std::vector<std::pair<std::uint64_t, TransformComponent>> promotions;
+  promotions.reserve(children.size());
+
+  // Compute every promoted child's new local TRS before mutating the hierarchy.
+  // If a parent's non-uniform scale would require shear, leave the scene unchanged.
+  const glm::mat4 newParentWorld =
+    newParent != 0 ? worldMatrix(newParent) : glm::mat4(1.0F);
   for (const auto childId : children) {
-    Entity* child = findEntity(childId);
-    if (!child) continue;
     const glm::mat4 childWorld = worldMatrix(childId);
-    const glm::mat4 parentWorld = newParent != 0 ? worldMatrix(newParent) : glm::mat4(1.0F);
     TransformComponent preserved;
-    if (decomposeTransform(glm::inverse(parentWorld) * childWorld, preserved)) {
-      child->transform = preserved;
+    if (!decomposeTransform(glm::inverse(newParentWorld) * childWorld, preserved)) {
+      return false;
     }
+    promotions.emplace_back(childId, preserved);
+  }
+  for (const auto& [childId, transform] : promotions) {
+    Entity* child = findEntity(childId);
+    if (!child) return false;
+    child->transform = transform;
     child->parentId = newParent;
   }
 
