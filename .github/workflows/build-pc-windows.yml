@@ -42,5 +42,5 @@ jobs:
           name: RAGE-PC-Windows-x64
           path: |
             out/build/windows-x64-release/Release/RAGEEditor.exe
-            out/build/windows-x64-release/shaders/*.spv
+            out/build/windows-x64-release/Release/shaders/*.spv
           if-no-files-found: error
