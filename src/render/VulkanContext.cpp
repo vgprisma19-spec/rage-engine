@@ -55,11 +55,27 @@ SwapchainSupport querySwapchainSupport(VkPhysicalDevice device, VkSurfaceKHR sur
 }
 
 VkSurfaceFormatKHR chooseSurfaceFormat(const std::vector<VkSurfaceFormatKHR>& formats) {
+  if (formats.size() == 1 && formats.front().format == VK_FORMAT_UNDEFINED) {
+    return {VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+  }
   for (const auto& format : formats) {
     if (format.format == VK_FORMAT_B8G8R8A8_SRGB &&
         format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) return format;
   }
   return formats.front();
+}
+
+VkCompositeAlphaFlagBitsKHR chooseCompositeAlpha(VkCompositeAlphaFlagsKHR supported) {
+  constexpr std::array candidates{
+    VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+    VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+    VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
+    VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
+  };
+  for (const auto candidate : candidates) {
+    if ((supported & candidate) != 0) return candidate;
+  }
+  return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 }
 
 VkPresentModeKHR choosePresentMode(const std::vector<VkPresentModeKHR>& modes) {
@@ -249,6 +265,10 @@ bool VulkanContext::createSwapchain(GLFWwindow* window) {
   info.imageColorSpace = surfaceFormat.colorSpace;
   info.imageExtent = extent;
   info.imageArrayLayers = 1;
+  if ((support.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0) {
+    std::cerr << "The selected surface does not support color-attachment swapchain images.\\n";
+    return false;
+  }
   info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 
   const std::array queueFamilies{graphicsFamily_, presentFamily_};
@@ -261,7 +281,7 @@ bool VulkanContext::createSwapchain(GLFWwindow* window) {
   }
 
   info.preTransform = support.capabilities.currentTransform;
-  info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+  info.compositeAlpha = chooseCompositeAlpha(support.capabilities.supportedCompositeAlpha);
   info.presentMode = presentMode;
   info.clipped = VK_TRUE;
 
