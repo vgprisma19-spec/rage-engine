@@ -738,7 +738,7 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         trackLastItem(before, changed);
       }
 
-      const auto editTexturePath = [this, &scene](const char* label, std::string& path) {
+      const auto editTexturePath = [this, &scene, &trackLastItem](const char* label, std::string& path) {
         std::array<char, 512> buffer{};
         const auto length = (std::min)(path.size(), buffer.size() - 1);
         std::memcpy(buffer.data(), path.data(), length);
