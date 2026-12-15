@@ -29,6 +29,16 @@ glm::vec3 fromJson(const Json& value, const glm::vec3& fallback) {
   return {value[0].get<float>(), value[1].get<float>(), value[2].get<float>()};
 }
 
+Json toJson(const glm::vec4& value) {
+  return Json::array({value.x, value.y, value.z, value.w});
+}
+
+glm::vec4 fromJson(const Json& value, const glm::vec4& fallback) {
+  if (!value.is_array() || value.size() != 4) return fallback;
+  return {value[0].get<float>(), value[1].get<float>(),
+          value[2].get<float>(), value[3].get<float>()};
+}
+
 EntityKind parseKind(const Json& value) {
   const int raw = value.get<int>();
   if (raw < 0 || raw > 3) throw std::runtime_error("Unknown entity kind.");
@@ -212,7 +222,10 @@ Entity& Scene::createEntity(std::string name, EntityKind kind) {
   entity.id = nextId_++;
   entity.name = name.empty() ? "Entity" : std::move(name);
   entity.kind = kind;
-  if (kind == EntityKind::Mesh) entity.meshRenderer.emplace();
+  if (kind == EntityKind::Mesh) {
+    entity.meshRenderer.emplace();
+    entity.material.emplace();
+  }
   if (kind == EntityKind::Camera) entity.camera.emplace();
   if (kind == EntityKind::DirectionalLight) entity.directionalLight.emplace();
   entities_.push_back(std::move(entity));
@@ -375,6 +388,21 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
           {"receiveShadows", entity.meshRenderer->receiveShadows}
         };
       }
+      if (entity.material) {
+        components["material"] = {
+          {"baseColor", toJson(entity.material->baseColor)},
+          {"metallic", entity.material->metallic},
+          {"roughness", entity.material->roughness},
+          {"ambientOcclusion", entity.material->ambientOcclusion},
+          {"emissiveColor", toJson(entity.material->emissiveColor)},
+          {"emissiveStrength", entity.material->emissiveStrength},
+          {"baseColorTexture", entity.material->baseColorTexture},
+          {"normalTexture", entity.material->normalTexture},
+          {"metallicRoughnessTexture", entity.material->metallicRoughnessTexture},
+          {"occlusionTexture", entity.material->occlusionTexture},
+          {"emissiveTexture", entity.material->emissiveTexture}
+        };
+      }
       if (entity.camera) {
         components["camera"] = {
           {"fieldOfView", entity.camera->fieldOfView},
@@ -462,7 +490,10 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
       entity.transform.scale = fromJson(transform.value("scale", Json{}), glm::vec3(1.0F));
 
       if (version < 3) {
-        if (entity.kind == EntityKind::Mesh) entity.meshRenderer.emplace();
+        if (entity.kind == EntityKind::Mesh) {
+          entity.meshRenderer.emplace();
+          entity.material.emplace();
+        }
         if (entity.kind == EntityKind::Camera) entity.camera.emplace();
         if (entity.kind == EntityKind::DirectionalLight) entity.directionalLight.emplace();
 
@@ -480,6 +511,24 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
           entity.meshRenderer->tint = fromJson(component.value("tint", Json{}), glm::vec3(1.0F));
           entity.meshRenderer->castShadows = component.value("castShadows", true);
           entity.meshRenderer->receiveShadows = component.value("receiveShadows", true);
+        }
+        if (components.contains("material")) {
+          const auto& component = components["material"];
+          entity.material.emplace();
+          entity.material->baseColor = fromJson(
+            component.value("baseColor", Json{}), glm::vec4(0.78F, 0.80F, 0.86F, 1.0F));
+          entity.material->metallic = component.value("metallic", 0.0F);
+          entity.material->roughness = component.value("roughness", 0.75F);
+          entity.material->ambientOcclusion = component.value("ambientOcclusion", 1.0F);
+          entity.material->emissiveColor = fromJson(
+            component.value("emissiveColor", Json{}), glm::vec3(0.0F));
+          entity.material->emissiveStrength = component.value("emissiveStrength", 0.0F);
+          entity.material->baseColorTexture = component.value("baseColorTexture", std::string{});
+          entity.material->normalTexture = component.value("normalTexture", std::string{});
+          entity.material->metallicRoughnessTexture =
+            component.value("metallicRoughnessTexture", std::string{});
+          entity.material->occlusionTexture = component.value("occlusionTexture", std::string{});
+          entity.material->emissiveTexture = component.value("emissiveTexture", std::string{});
         }
         if (components.contains("camera")) {
           const auto& component = components["camera"];
