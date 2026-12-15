@@ -23,11 +23,20 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 
 ## Milestone 0.8 — Scene and component architecture
 
-- Move from the current small Entity structure to explicit components and systems.
-- Parent/child transforms with correct local/world transform evaluation.
-- Components for mesh renderer, camera, directional/point/spot lights, materials and environment.
-- Versioned scene serialization with migration paths and validation.
-- Undoable editor commands for create/delete/rename/reparent/transform/component changes.
+### Implemented in the PC branch
+- Explicit optional Mesh Renderer, Camera and Directional Light components alongside Transform.
+- Parent/child relationships through stable entity IDs, with drag-and-drop hierarchy editing.
+- Recursive local-to-world transform evaluation for rendering, picking, outlines and camera focus.
+- Reparenting preserves the entity's world transform and rejects self-parenting/cycles.
+- Deleting a parent reparents its children to the removed entity's parent while preserving their world transforms.
+- Scene format version 3 serializes parents and component properties, while loading scene versions 1 and 2 for migration.
+- Inspector can add/remove core components and edit their initial properties.
+- Scene-snapshot undo/redo covers hierarchy edits and component operations.
+
+### Remaining in 0.8
+- Parent/child operations for multi-selection and advanced reparent UX.
+- Point/spot light components, environment and material components.
+- Script component registration and runtime execution.
 - Autosave and recovery for interrupted editing sessions.
 
 ## Milestone 0.9 — Asset pipeline
