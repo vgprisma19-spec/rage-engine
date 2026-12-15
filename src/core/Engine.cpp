@@ -22,8 +22,11 @@ void Engine::run(){
   window_.pollEvents();const auto now=Clock::now();
   const float dt=std::chrono::duration<float>(now-previous).count();previous=now;
   graphics_.beginEditorFrame();editor_.render(scene_);
+  const Entity* selected=scene_.findEntity(editor_.selectedEntity());
+  const glm::vec3 focusPoint=selected?selected->transform.position:glm::vec3(0.0F);
   const auto instances=scene_.renderInstances();
-  if(!graphics_.drawFrame(window_.nativeHandle(),window_.consumeFramebufferResized(),dt,instances)){
+  if(!graphics_.drawFrame(window_.nativeHandle(),window_.consumeFramebufferResized(),dt,
+                          editor_.viewportHovered(),editor_.viewportAspect(),focusPoint,instances)){
    std::cerr<<"The Vulkan frame loop reported a fatal error.\n";break;}
  }
  graphics_.waitIdle();
