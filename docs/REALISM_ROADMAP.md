@@ -13,8 +13,9 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Existing fly, orbit, pan, zoom and focus camera controls are retained.
 
 ### Remaining in 0.7
-- Translate, rotate and scale gizmos with axis/plane handles.
-- Ray-based object picking and selection highlighting.
+- Plane handles and more advanced gizmo constraints; current axis handles are functional.
+- General mesh picking after imported models are introduced; current picking tests transformed unit-cube primitives.
+- Undo/redo support for Inspector fields and entity create/delete operations; gizmo transform edits already have history.
 - Grid visibility, grid spacing and snapping controls.
 - Viewport orientation widget and camera projection options.
 - Hierarchy parenting and drag/drop.
