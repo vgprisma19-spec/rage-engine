@@ -9,6 +9,7 @@ public:
  void render(Scene& scene);
  [[nodiscard]] bool viewportHovered() const{return viewportHovered_;}
  [[nodiscard]] float viewportAspect() const{return viewportAspect_;}
+ [[nodiscard]] const glm::vec4& viewportRect() const{return viewportRect_;}
  [[nodiscard]] std::uint64_t selectedEntity() const{return selectedEntity_;}
 private:
  void renderToolbar(Scene&);void renderHierarchy(Scene&,float,float);
@@ -19,6 +20,7 @@ private:
  std::string scenePath_{"Assets/Scenes/Main.ragescene"};
  int activeAssetTab_{0};
  float viewportAspect_{16.0F/9.0F};
+ glm::vec4 viewportRect_{0.0F};
  bool viewportHovered_{false},initialized_{false};
 };
 } // namespace rage
