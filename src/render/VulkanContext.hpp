@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <unordered_map>
 namespace rage {
 class VulkanContext final {
 public:
@@ -22,6 +23,8 @@ public:
 private:
  static constexpr std::uint32_t kFramesInFlight=2;
  bool createInstance();bool selectPhysicalDevice();bool createLogicalDevice();
+ struct ImportedMeshBuffers { const MeshGeometry* source{nullptr}; VkBuffer vertex{VK_NULL_HANDLE}; VkDeviceMemory vertexMemory{VK_NULL_HANDLE}; VkBuffer index{VK_NULL_HANDLE}; VkDeviceMemory indexMemory{VK_NULL_HANDLE}; std::uint32_t indexCount{0}; };
+ bool ensureImportedMeshBuffers(const RenderInstance& instance);void destroyImportedMeshBuffers();
  bool createGeometryBuffers();bool createBuffer(VkDeviceSize,VkBufferUsageFlags,VkMemoryPropertyFlags,VkBuffer&,VkDeviceMemory&);
  bool copyBuffer(VkBuffer,VkBuffer,VkDeviceSize);bool createSwapchain(GLFWwindow*);bool createImageViews();
  bool createDepthResources();bool createRenderPass();bool createGraphicsPipeline();bool createFramebuffers();
@@ -44,6 +47,7 @@ private:
  VkBuffer vertexBuffer_{VK_NULL_HANDLE};VkDeviceMemory vertexBufferMemory_{VK_NULL_HANDLE};
  VkBuffer indexBuffer_{VK_NULL_HANDLE};VkDeviceMemory indexBufferMemory_{VK_NULL_HANDLE};
  std::uint32_t indexCount_{0},gridIndexCount_{0},gridFirstIndex_{0},gridVertexOffset_{0};
+ std::unordered_map<std::uint64_t, ImportedMeshBuffers> importedMeshBuffers_;
  VkCommandPool commandPool_{VK_NULL_HANDLE};VkDescriptorPool imguiDescriptorPool_{VK_NULL_HANDLE};
  bool imguiContextInitialized_{false},imguiGlfwInitialized_{false},imguiVulkanInitialized_{false};
  std::array<VkCommandBuffer,kFramesInFlight> commandBuffers_{};
