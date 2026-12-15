@@ -37,7 +37,7 @@ bool EditorLayer::initialize(){
 }
 void EditorLayer::render(Scene& scene){
  if(!initialized_)return; const ImVec2 d=ImGui::GetIO().DisplaySize;
- if(d.x<640||d.y<420){ImGui::SetNextWindowPos({0,0});ImGui::SetNextWindowSize(d);
+ if(d.x<640||d.y<420){viewportRect_={0.0F};viewportHovered_=false;ImGui::SetNextWindowPos({0,0});ImGui::SetNextWindowSize(d);
   ImGui::Begin("RAGE Editor",nullptr,ImGuiWindowFlags_NoDecoration);
   ImGui::TextUnformatted("RAGE Engine Editor");ImGui::TextUnformatted("Increase window size to show panels.");
   ImGui::End();ImGui::Render();return;}
@@ -110,7 +110,12 @@ void EditorLayer::renderViewport(float x,float y,float w,float h){
  ImGui::Begin("Scene Viewport",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|
   ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBackground);
  viewportHovered_=ImGui::IsWindowHovered();
- const ImVec2 p=ImGui::GetWindowPos(),size=ImGui::GetWindowSize();auto* draw=ImGui::GetWindowDrawList();
+ const ImVec2 p=ImGui::GetWindowPos(),size=ImGui::GetWindowSize();
+ const ImVec2 framebufferScale=ImGui::GetIO().DisplayFramebufferScale;
+ viewportRect_={p.x*framebufferScale.x,p.y*framebufferScale.y,
+                 size.x*framebufferScale.x,size.y*framebufferScale.y};
+ viewportAspect_=viewportRect_.z/std::max(viewportRect_.w,1.0F);
+ auto* draw=ImGui::GetWindowDrawList();
  draw->AddText({p.x+12,p.y+10},IM_COL32(210,200,235,220),"SCENE VIEW | PERSPECTIVE");
  draw->AddText({p.x+12,p.y+size.y-25},IM_COL32(195,185,220,215),
   "RMB+WASD FLY | MMB ORBIT | SHIFT+MMB PAN | WHEEL ZOOM | F FOCUS");
