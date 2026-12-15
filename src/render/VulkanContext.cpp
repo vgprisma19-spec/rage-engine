@@ -1,5 +1,9 @@
 #include "render/VulkanContext.hpp"
 
+#include <imgui.h>
+#include <backends/imgui_impl_glfw.h>
+#include <backends/imgui_impl_vulkan.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -201,7 +205,8 @@ bool VulkanContext::initialize(GLFWwindow* window) {
   if (!createSwapchain(window) || !createImageViews() || !createDepthResources() ||
       !createRenderPass() || !createGraphicsPipeline() || !createFramebuffers() ||
       !createCommandPool() || !createGeometryBuffers() ||
-      !createCommandBuffers() || !createSyncObjects()) {
+      !createCommandBuffers() || !createImGuiDescriptorPool() ||
+      !createSyncObjects() || !initializeEditorUi(window)) {
     return false;
   }
 
@@ -848,7 +853,8 @@ bool VulkanContext::createSyncObjects() {
   return true;
 }
 
-bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint32_t imageIndex) {
+bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint32_t imageIndex,
+                                        std::span<const RenderInstance> instances) {
   VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   if (!checkVk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer")) return false;
 
@@ -886,21 +892,25 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   const float aspect = static_cast<float>(swapchainExtent_.width) /
                        static_cast<float>(std::max(swapchainExtent_.height, 1U));
   const glm::mat4 viewProjection = camera_.viewProjection(aspect);
-  const glm::mat4 model = glm::rotate(glm::mat4(1.0F), animationTime_ * 0.25F,
-                                      glm::vec3(0.0F, 1.0F, 0.0F));
-  const TransformPushConstants transforms{viewProjection * model, model};
-  vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
-                     0, sizeof(TransformPushConstants), &transforms);
-  vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
+  for (const auto& instance : instances) {
+    const TransformPushConstants transforms{viewProjection * instance.model, instance.model};
+    vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
+                       0, sizeof(TransformPushConstants), &transforms);
+    vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
+  }
+  if (imguiVulkanInitialized_) {
+    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
+  }
 
   vkCmdEndRenderPass(commandBuffer);
   return checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
 }
 
-bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float deltaSeconds) {
+bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float deltaSeconds,
+                              std::span<const RenderInstance> instances) {
   if (!initialized_) return false;
-  camera_.update(window, deltaSeconds);
-  animationTime_ += std::clamp(deltaSeconds, 0.0F, 0.05F);
+  const ImGuiIO& io = ImGui::GetIO();
+  camera_.update(window, deltaSeconds, !io.WantCaptureKeyboard, !io.WantCaptureMouse);
 
   if (!checkVk(vkWaitForFences(device_, 1, &inFlightFences_[currentFrame_], VK_TRUE,
                                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences")) return false;
@@ -917,7 +927,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float
 
   if (!checkVk(vkResetFences(device_, 1, &inFlightFences_[currentFrame_]), "vkResetFences")) return false;
   if (!checkVk(vkResetCommandBuffer(commandBuffers_[currentFrame_], 0), "vkResetCommandBuffer")) return false;
-  if (!recordCommandBuffer(commandBuffers_[currentFrame_], imageIndex)) return false;
+  if (!recordCommandBuffer(commandBuffers_[currentFrame_], imageIndex, instances)) return false;
 
   const VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
   VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -961,9 +971,11 @@ bool VulkanContext::recreateSwapchain(GLFWwindow* window) {
   if (glfwWindowShouldClose(window) == GLFW_TRUE) return true;
   if (!checkVk(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle(swapchain resize)")) return false;
 
+  shutdownImGuiRenderer();
   cleanupSwapchain();
-  return createSwapchain(window) && createImageViews() && createDepthResources() &&
-         createRenderPass() && createGraphicsPipeline() && createFramebuffers();
+  const bool recreated = createSwapchain(window) && createImageViews() && createDepthResources() &&
+                         createRenderPass() && createGraphicsPipeline() && createFramebuffers();
+  return recreated && initializeImGuiRenderer();
 }
 
 void VulkanContext::cleanupDepthResources() {
@@ -1016,6 +1028,57 @@ void VulkanContext::cleanupSwapchain() {
   }
 }
 
+bool VulkanContext::createImGuiDescriptorPool() {
+  const std::array<VkDescriptorPoolSize, 11> sizes{{
+    {VK_DESCRIPTOR_TYPE_SAMPLER, 1000}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1000},
+    {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1000}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1000},
+    {VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, 1000}, {VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, 1000},
+    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1000}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1000},
+    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1000}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 1000},
+    {VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 1000}
+  }};
+  VkDescriptorPoolCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+  info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+  info.maxSets = 11000;
+  info.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
+  info.pPoolSizes = sizes.data();
+  return checkVk(vkCreateDescriptorPool(device_, &info, nullptr, &imguiDescriptorPool_),
+                 "vkCreateDescriptorPool(ImGui)");
+}
+bool VulkanContext::initializeImGuiRenderer() {
+  if (imguiVulkanInitialized_) return true;
+  ImGui_ImplVulkan_InitInfo info{};
+  info.Instance = instance_; info.PhysicalDevice = physicalDevice_; info.Device = device_;
+  info.QueueFamily = graphicsFamily_; info.Queue = graphicsQueue_;
+  info.DescriptorPool = imguiDescriptorPool_; info.RenderPass = renderPass_;
+  info.MinImageCount = std::max(2U, static_cast<std::uint32_t>(swapchainImages_.size()) - 1U);
+  info.ImageCount = std::max(info.MinImageCount, static_cast<std::uint32_t>(swapchainImages_.size()));
+  info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+  if (!ImGui_ImplVulkan_Init(&info)) {
+    std::cerr << "Dear ImGui Vulkan backend initialization failed.\n"; return false;
+  }
+  imguiVulkanInitialized_ = true; return true;
+}
+void VulkanContext::shutdownImGuiRenderer() {
+  if (imguiVulkanInitialized_) { ImGui_ImplVulkan_Shutdown(); imguiVulkanInitialized_ = false; }
+}
+bool VulkanContext::initializeEditorUi(GLFWwindow* window) {
+  IMGUI_CHECKVERSION(); ImGui::CreateContext(); imguiContextInitialized_ = true;
+  ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  if (!ImGui_ImplGlfw_InitForVulkan(window, true)) {
+    std::cerr << "Dear ImGui GLFW backend initialization failed.\n"; return false;
+  }
+  imguiGlfwInitialized_ = true; return initializeImGuiRenderer();
+}
+void VulkanContext::beginEditorFrame() {
+  if (!imguiContextInitialized_ || !imguiGlfwInitialized_ || !imguiVulkanInitialized_) return;
+  ImGui_ImplVulkan_NewFrame(); ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame();
+}
+void VulkanContext::shutdownEditorUi() {
+  shutdownImGuiRenderer();
+  if (imguiGlfwInitialized_) { ImGui_ImplGlfw_Shutdown(); imguiGlfwInitialized_ = false; }
+  if (imguiContextInitialized_) { ImGui::DestroyContext(); imguiContextInitialized_ = false; }
+}
 void VulkanContext::waitIdle() const {
   if (device_ != VK_NULL_HANDLE) vkDeviceWaitIdle(device_);
 }
@@ -1023,6 +1086,7 @@ void VulkanContext::waitIdle() const {
 void VulkanContext::shutdown() {
   if (device_ != VK_NULL_HANDLE) {
     vkDeviceWaitIdle(device_);
+    shutdownEditorUi();
     cleanupSwapchain();
 
     if (vertexBuffer_ != VK_NULL_HANDLE) vkDestroyBuffer(device_, vertexBuffer_, nullptr);
@@ -1050,6 +1114,10 @@ void VulkanContext::shutdown() {
       vkDestroyCommandPool(device_, commandPool_, nullptr);
       commandPool_ = VK_NULL_HANDLE;
     }
+    if (imguiDescriptorPool_ != VK_NULL_HANDLE) {
+      vkDestroyDescriptorPool(device_, imguiDescriptorPool_, nullptr);
+      imguiDescriptorPool_ = VK_NULL_HANDLE;
+    }
     vkDestroyDevice(device_, nullptr);
     device_ = VK_NULL_HANDLE;
   }
@@ -1069,7 +1137,6 @@ void VulkanContext::shutdown() {
   initialized_ = false;
   currentFrame_ = 0;
   indexCount_ = 0;
-  animationTime_ = 0.0F;
   deviceName_ = "Not selected";
 }
 
