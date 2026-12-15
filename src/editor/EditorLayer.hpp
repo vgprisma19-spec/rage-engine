@@ -44,8 +44,8 @@ private:
   glm::vec3 gizmoStartScale_{1.0F};
   glm::vec3 gizmoWorldAxis_{0.0F};
   glm::vec2 gizmoScreenAxis_{0.0F};
-  ImVec2 gizmoStartMouse_{0.0F, 0.0F};
-  ImVec2 gizmoCenterScreen_{0.0F, 0.0F};
+  glm::vec2 gizmoStartMouse_{0.0F, 0.0F};
+  glm::vec2 gizmoCenterScreen_{0.0F, 0.0F};
   float gizmoWorldLength_{1.0F};
   float gizmoScreenLength_{1.0F};
   float gizmoStartAngle_{0.0F};
