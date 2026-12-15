@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@ enum class EntityKind : std::uint8_t {
 };
 
 struct TransformComponent {
+  // Local transform relative to parentId; root entities are in world space.
   glm::vec3 position{0.0F};
   glm::vec3 rotation{0.0F};
   glm::vec3 scale{1.0F};
@@ -35,14 +37,38 @@ struct MeshGeometry {
   glm::vec3 boundsMax{0.0F};
 };
 
+struct MeshRendererComponent {
+  std::string assetPath;
+  std::shared_ptr<MeshGeometry> geometry;
+  glm::vec3 tint{1.0F};
+  bool castShadows{true};
+  bool receiveShadows{true};
+};
+
+struct CameraComponent {
+  float fieldOfView{60.0F};
+  float nearClip{0.1F};
+  float farClip{1000.0F};
+  bool primary{false};
+};
+
+struct DirectionalLightComponent {
+  glm::vec3 direction{-0.4F, -1.0F, -0.3F};
+  glm::vec3 color{1.0F};
+  float intensity{1.0F};
+  bool castShadows{true};
+};
+
 struct Entity {
   std::uint64_t id{0};
   std::string name;
   EntityKind kind{EntityKind::Mesh};
   TransformComponent transform;
+  std::uint64_t parentId{0};
   bool visible{true};
-  std::string assetPath;
-  std::shared_ptr<MeshGeometry> mesh;
+  std::optional<MeshRendererComponent> meshRenderer;
+  std::optional<CameraComponent> camera;
+  std::optional<DirectionalLightComponent> directionalLight;
 };
 
 struct RenderInstance {
@@ -65,6 +91,12 @@ public:
   [[nodiscard]] const std::vector<Entity>& entities() const { return entities_; }
   [[nodiscard]] std::vector<RenderInstance> renderInstances() const;
 
+  [[nodiscard]] glm::mat4 localMatrix(std::uint64_t id) const;
+  [[nodiscard]] glm::mat4 worldMatrix(std::uint64_t id) const;
+  [[nodiscard]] glm::vec3 worldPosition(std::uint64_t id) const;
+  [[nodiscard]] std::vector<std::uint64_t> childrenOf(std::uint64_t parentId) const;
+  bool setParent(std::uint64_t childId, std::uint64_t parentId, bool keepWorldTransform = true);
+
   [[nodiscard]] SceneSnapshot snapshot() const;
   void restore(const SceneSnapshot& snapshot);
 
@@ -73,6 +105,8 @@ public:
   bool load(const std::filesystem::path& path, std::string* error = nullptr);
 
 private:
+  [[nodiscard]] glm::mat4 worldMatrixRecursive(
+    std::uint64_t id, std::vector<std::uint64_t>& visiting, unsigned int depth) const;
   std::vector<Entity> entities_;
   std::uint64_t nextId_{1};
 };
