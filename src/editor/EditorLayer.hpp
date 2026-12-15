@@ -51,6 +51,7 @@ private:
 
   GizmoMode gizmoMode_{GizmoMode::Translate};
   GizmoAxis gizmoDragAxis_{GizmoAxis::None};
+  std::uint64_t gizmoStartEntityId_{0};
   glm::vec3 gizmoStartPosition_{0.0F};
   glm::vec3 gizmoStartRotation_{0.0F};
   glm::vec3 gizmoStartScale_{1.0F};
