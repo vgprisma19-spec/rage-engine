@@ -1,32 +1,30 @@
-# RAGE Engine — PC Edition 0.6
+# RAGE Engine — PC Edition 0.7 (Viewport Foundation)
 
-RAGE is being rebuilt as a native Windows game engine and desktop editor. The PC runtime, editor, scene model and rendering systems are designed around C++20 and Vulkan rather than copying the Android runtime.
+RAGE is an independent native Windows game-engine project inspired by the ambition of large open-world rendering technology. Its PC runtime and editor are being designed around C++20 and Vulkan. The goal is a scalable high-realism renderer, not a mobile renderer stretched to a desktop window.
 
-## Editor workspace
+## Current editor foundation
 
 - Native Windows 10/11 x64 application using C++20, CMake, GLFW and Vulkan 1.2+.
-- Dear ImGui interface with a dark purple theme.
+- Dear ImGui editor with a dark purple theme.
 - Workspace tabs for Objects, Scripts, Scene, Lights, UI, Effects, Audio and Config.
-- Inspector controls for object name, movement, rotation, scale and visibility.
-- Content Browser tabs for Textures, Models, Scripts and Presets.
-- The ADD action opens the selected asset folder in Windows Explorer.
-- Versioned .ragescene JSON save/load.
-- Scene camera supports free-fly, orbit, pan, zoom and focus.
+- Inspector controls for object name, position, rotation, scale and visibility.
+- Content Browser categories for Textures, Models, Scripts and Presets.
+- Versioned .ragescene scene save/load.
+- Free-fly, orbit, pan, focus and wheel-zoom camera navigation.
+- Scene rendering is clipped to the editor viewport's actual framebuffer rectangle.
+- Procedural 3D ground grid and colored world axes (X red, Y green, Z blue).
 
 ## Viewport controls
 
 - **W / A / S / D:** move the scene camera while the viewport is hovered.
-- **Q / E:** move down / up.
+- **Q / E:** move vertically down / up.
 - **Right mouse + mouse movement:** look around.
-- **W / A / S / D:** move while navigating the scene.
 - **Middle mouse drag:** orbit around the current focus point.
 - **Shift + middle mouse drag:** pan the camera.
 - **Mouse wheel:** zoom toward or away from the focus point.
 - **F:** focus the selected scene object.
 - **Left Ctrl:** move faster.
 - **Left Shift:** descend slowly when not panning.
-
-Camera input is active only while the pointer is over the viewport. Text fields and other editor controls retain their own keyboard focus.
 
 ## Build requirements
 
@@ -38,16 +36,25 @@ Windows 10/11 x64, Visual Studio 2022 with Desktop C++, CMake 3.24+, Vulkan SDK 
 
 Keep the generated shaders folder beside RAGEEditor.exe.
 
-## Current limitations
+## Development roadmap
 
-This is an editor and rendering foundation, not a finished engine. Mesh rendering still uses the starter cube geometry for mesh entities. The Content Browser indexes files and opens asset folders; native importers are not implemented yet. The Scripts, UI, Effects, Audio and Config tabs are organizational placeholders. Transform gizmos, drag-and-drop, undo/redo, model import, material authoring, PBR, image-based lighting, shadow maps, physics, audio runtime, animation, sky/atmosphere and volumetric clouds are not complete.
+1. **Editor tools:** translate/rotate/scale gizmos, object picking, snapping, orientation widget, hierarchy parenting and undo/redo.
+2. **Scene and component architecture:** versioned components, parent/child transforms, commands and robust scene serialization.
+3. **Asset pipeline:** real import and processing for FBX, OBJ, glTF 2.0, textures and materials, with caching and safe error reporting.
+4. **High-realism renderer:** metallic-roughness PBR, normal maps, HDR, image-based lighting, shadow maps, reflections and temporal post-processing.
+5. **Atmosphere and weather:** physically-based blue daytime sky, physically dark night exposure, fog controls, dynamic weather and a Vulkan implementation of the RAGE volumetric-cloud system.
+6. **Engine runtime:** physics, animation, audio, scripting runtime, profiling and project packaging.
 
-The mobile Phase 4.2 package is a reference for the atmosphere/cloud subsystem only. It contains Android/OpenGL ES source references and noise-volume data; desktop rendering must be reimplemented with Vulkan resources and validated on PC hardware.
+## Honest implementation status
 
-## Sky and weather acceptance criteria
+The grid and axes are real generated 3D geometry and the scene draw is clipped to the viewport. Transform gizmos, object picking, undo/redo, hierarchy parenting, real asset importers, PBR, shadow maps, reflections, sky, weather and volumetric clouds are not yet implemented. The Scripts, UI, Effects, Audio and Config tabs are currently organizational placeholders.
 
-- A clear daytime sky must be blue by default, not gray or fog-like.
-- Gray skies must be driven by cloud coverage and weather state, not a broken global fog setting.
-- Night exposure must become genuinely dark, not retain daytime brightness.
-- Fog density, cloud density, sun elevation and exposure must be independent controls.
-- The baseline renderer must work without hardware ray tracing; optional high-end GPU features can be added as quality tiers.
+The mobile Phase 4.2 graphics archive is a reference for porting the atmosphere/cloud subsystem. It is not the complete old mobile editor and its Android/OpenGL ES runtime is not reused as the PC renderer.
+
+## Rendering principles
+
+- Clear daytime sky must be blue; gray overcast must be driven by actual cloud/weather state rather than an accidental global fog effect.
+- Night exposure must become genuinely dark.
+- Fog, cloud coverage, sun elevation and exposure must be independent controls.
+- The default renderer must not require hardware ray tracing. Advanced GPU features can be optional quality tiers.
+- Each milestone must pass a Windows build; visual quality must also be checked in a real Vulkan runtime on PC hardware.
