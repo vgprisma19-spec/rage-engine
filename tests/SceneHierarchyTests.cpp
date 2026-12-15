@@ -22,6 +22,12 @@ void requireNear(const glm::vec3& actual, const glm::vec3& expected,
           near(actual.z, expected.z), message);
 }
 
+void requireNear(const glm::vec4& actual, const glm::vec4& expected,
+                 const std::string& message) {
+  require(near(actual.x, expected.x) && near(actual.y, expected.y) &&
+          near(actual.z, expected.z) && near(actual.w, expected.w), message);
+}
+
 } // namespace
 
 int main() {
@@ -29,6 +35,7 @@ int main() {
     rage::Scene scene;
 
     auto& parent = scene.createEntity("Parent", rage::EntityKind::Empty);
+    const std::uint64_t parentId = parent.id;
     parent.transform.position = {10.0F, 2.0F, -4.0F};
     parent.transform.rotation = {0.0F, 35.0F, 0.0F};
     parent.transform.scale = {2.0F, 2.0F, 2.0F};
@@ -38,7 +45,6 @@ int main() {
     require(child.material.has_value(), "Mesh entities must receive a Material component.");
 
     child.transform.position = {1.0F, 0.5F, -2.0F};
-    const std::uint64_t parentId = parent.id;
     const std::uint64_t childId = child.id;
     const glm::vec3 worldBeforeParenting = scene.worldPosition(childId);
 
@@ -74,12 +80,12 @@ int main() {
 
     // Verify version-3 scene serialization keeps parent IDs and component values.
     auto& secondParent = scene.createEntity("Serialization Parent", rage::EntityKind::Empty);
+    const std::uint64_t secondParentId = secondParent.id;
     secondParent.transform.position = {-5.0F, 1.0F, 8.0F};
     auto& materialChild = scene.createEntity("Material Child", rage::EntityKind::Mesh);
     materialChild.material->metallic = 0.63F;
     materialChild.material->roughness = 0.27F;
     materialChild.material->baseColor = {0.4F, 0.5F, 0.6F, 1.0F};
-    const std::uint64_t secondParentId = secondParent.id;
     const std::uint64_t materialChildId = materialChild.id;
     require(scene.setParent(materialChildId, secondParentId, true),
             "Serialization test parent assignment should succeed.");
