@@ -1,6 +1,4 @@
 #include "render/VulkanContext.hpp"
-#include "BuildConfig.hpp"
-
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -9,10 +7,25 @@
 #include <limits>
 #include <vector>
 
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
 namespace rage {
 namespace {
 
 constexpr const char* kSwapchainExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+
+std::filesystem::path executableDirectory() {
+  std::wstring path(32768, L'\0');
+  const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+  if (length == 0 || length >= static_cast<DWORD>(path.size())) {
+    std::cerr << "Could not determine the executable directory; using the working directory.\n";
+    return std::filesystem::current_path();
+  }
+  path.resize(length);
+  return std::filesystem::path(path).parent_path();
+}
 
 struct SwapchainSupport {
   VkSurfaceCapabilitiesKHR capabilities{};
@@ -357,24 +370,29 @@ bool VulkanContext::createRenderPass() {
   return checkVk(vkCreateRenderPass(device_, &info, nullptr, &renderPass_), "vkCreateRenderPass");
 }
 
-bool VulkanContext::loadShader(const std::string& path, std::vector<std::uint32_t>& code) const {
+bool VulkanContext::loadShader(const std::filesystem::path& path, std::vector<std::uint32_t>& code) const {
   std::ifstream file(path, std::ios::ate | std::ios::binary);
   if (!file.is_open()) {
-    std::cerr << "Could not open shader bytecode: " << path << '\n';
+    std::cerr << "Could not open shader bytecode: " << path.string() << '\n';
     return false;
   }
 
-  const auto size = file.tellg();
-  if (size <= 0 || (static_cast<std::uint64_t>(size) % sizeof(std::uint32_t)) != 0) {
-    std::cerr << "Shader bytecode has an invalid size: " << path << '\n';
+  const auto position = file.tellg();
+  if (position <= 0) {
+    std::cerr << "Shader bytecode is empty: " << path.string() << '\n';
+    return false;
+  }
+  const auto byteCount = static_cast<std::streamsize>(position);
+  if ((byteCount % static_cast<std::streamsize>(sizeof(std::uint32_t))) != 0) {
+    std::cerr << "Shader bytecode has an invalid size: " << path.string() << '\n';
     return false;
   }
 
-  code.resize(static_cast<std::size_t>(size) / sizeof(std::uint32_t));
+  code.resize(static_cast<std::size_t>(byteCount) / sizeof(std::uint32_t));
   file.seekg(0);
-  file.read(reinterpret_cast<char*>(code.data()), size);
+  file.read(reinterpret_cast<char*>(code.data()), byteCount);
   if (!file) {
-    std::cerr << "Failed while reading shader bytecode: " << path << '\n';
+    std::cerr << "Failed while reading shader bytecode: " << path.string() << '\n';
     return false;
   }
   return true;
@@ -383,9 +401,9 @@ bool VulkanContext::loadShader(const std::string& path, std::vector<std::uint32_
 bool VulkanContext::createGraphicsPipeline() {
   std::vector<std::uint32_t> vertexCode;
   std::vector<std::uint32_t> fragmentCode;
-  const auto shaderDirectory = std::filesystem::path(RAGE_SHADER_DIRECTORY);
-  if (!loadShader((shaderDirectory / "basic.vert.spv").string(), vertexCode) ||
-      !loadShader((shaderDirectory / "basic.frag.spv").string(), fragmentCode)) return false;
+  const auto shaderDirectory = executableDirectory() / L"shaders";
+  if (!loadShader(shaderDirectory / L"basic.vert.spv", vertexCode) ||
+      !loadShader(shaderDirectory / L"basic.frag.spv", fragmentCode)) return false;
 
   const VkShaderModule vertexModule = createShaderModule(device_, vertexCode);
   if (vertexModule == VK_NULL_HANDLE) {
