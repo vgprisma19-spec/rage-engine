@@ -15,6 +15,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <vector>
 #include <optional>
@@ -207,24 +208,24 @@ std::uint64_t pickEntity(const Scene& scene, const Camera& camera, float aspect,
   std::uint64_t pickedId = 0;
 
   for (const auto& entity : scene.entities()) {
-    if (!entity.visible || entity.kind != EntityKind::Mesh) continue;
+    if (!entity.visible || !entity.meshRenderer) continue;
     if (std::abs(entity.transform.scale.x) < 0.000001F ||
         std::abs(entity.transform.scale.y) < 0.000001F ||
         std::abs(entity.transform.scale.z) < 0.000001F) continue;
 
-    const glm::mat4 inverseModel = glm::inverse(entityModelMatrix(entity));
+    const glm::mat4 inverseModel = glm::inverse(scene.worldMatrix(entity.id));
     const glm::vec3 localOrigin = glm::vec3(inverseModel * glm::vec4(rayOrigin, 1.0F));
     const glm::vec3 localDirection = glm::vec3(inverseModel * glm::vec4(rayDirection, 0.0F));
-    const glm::vec3 boundsMin = entity.mesh ? entity.mesh->boundsMin : glm::vec3(-1.0F);
-    const glm::vec3 boundsMax = entity.mesh ? entity.mesh->boundsMax : glm::vec3(1.0F);
+    const glm::vec3 boundsMin = entity.meshRenderer && entity.meshRenderer->geometry ? entity.meshRenderer->geometry->boundsMin : glm::vec3(-1.0F);
+    const glm::vec3 boundsMax = entity.meshRenderer && entity.meshRenderer->geometry ? entity.meshRenderer->geometry->boundsMax : glm::vec3(1.0F);
 
     float boundsHit = 0.0F;
     if (!intersectAabb(localOrigin, localDirection, boundsMin, boundsMax, boundsHit) ||
         boundsHit >= nearest) continue;
 
     float objectHit = std::numeric_limits<float>::max();
-    if (entity.mesh) {
-      const auto& geometry = *entity.mesh;
+    if (entity.meshRenderer && entity.meshRenderer->geometry) {
+      const auto& geometry = *entity.meshRenderer->geometry;
       for (std::size_t index = 0; index + 2 < geometry.indices.size(); index += 3) {
         const auto ia = geometry.indices[index];
         const auto ib = geometry.indices[index + 1];
@@ -575,10 +576,10 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
   if (entity->kind == EntityKind::Mesh) {
     ImGui::Separator();
     ImGui::TextUnformatted("Mesh Renderer");
-    if (entity->mesh) {
-      ImGui::TextWrapped("Imported OBJ: %s", entity->assetPath.c_str());
+    if (entity->meshRenderer && entity->meshRenderer->geometry) {
+      ImGui::TextWrapped("Imported OBJ: %s", entity->meshRenderer->assetPath.c_str());
       ImGui::Text("Vertices: %zu | Triangles: %zu",
-                  entity->mesh->vertices.size(), entity->mesh->indices.size() / 3U);
+                  entity->meshRenderer->geometry->vertices.size(), entity->meshRenderer->geometry->indices.size() / 3U);
     } else {
       ImGui::TextDisabled("Primitive: Cube");
       ImGui::TextDisabled("Material system is being rebuilt");
@@ -756,7 +757,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   };
   std::array<PlaneVisual, 3> planeVisuals{};
   float gizmoWorldLength = 1.0F;
-  const bool hasGizmo = selected && selected->kind == EntityKind::Mesh && selected->visible &&
+  const bool hasGizmo = selected && selected->meshRenderer && selected->visible &&
     projectToScreen(viewProjection, selected->transform.position,
                     viewportPosition, viewportSize, gizmoCenter);
 
@@ -775,8 +776,8 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
     }
 
     // The selected bounds are drawn from the actual imported mesh bounds when available.
-    const glm::vec3 boundsMin = selected->mesh ? selected->mesh->boundsMin : glm::vec3(-1.0F);
-    const glm::vec3 boundsMax = selected->mesh ? selected->mesh->boundsMax : glm::vec3(1.0F);
+    const glm::vec3 boundsMin = selected->meshRenderer && selected->meshRenderer->geometry ? selected->meshRenderer->geometry->boundsMin : glm::vec3(-1.0F);
+    const glm::vec3 boundsMax = selected->meshRenderer && selected->meshRenderer->geometry ? selected->meshRenderer->geometry->boundsMax : glm::vec3(1.0F);
     const glm::mat4 model = entityModelMatrix(*selected);
     std::array<ImVec2, 8> corners{};
     std::array<bool, 8> cornerVisible{};
