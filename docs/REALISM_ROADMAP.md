@@ -24,7 +24,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 ## Milestone 0.8 — Scene and component architecture
 
 ### Implemented in the PC branch
-- Explicit optional Mesh Renderer, Camera and Directional Light components alongside Transform.
+- Explicit optional Mesh Renderer, Material, Camera and Directional Light components alongside Transform.
 - Parent/child relationships through stable entity IDs, with drag-and-drop hierarchy editing.
 - Recursive local-to-world transform evaluation for rendering, picking, outlines and camera focus.
 - Reparenting preserves the entity's world transform and rejects self-parenting/cycles.
