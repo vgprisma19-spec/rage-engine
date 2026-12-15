@@ -9,11 +9,15 @@
 - Grid major lines are emphasized at regular intervals.
 - X, Y and Z world axes use red, green and blue respectively.
 - Existing free-look, orbit, pan, wheel zoom and focus navigation remain integrated.
+- Click-to-select ray picking against transformed visible cube primitives.
+- Selected cube outline and interactive Move, Rotate and Scale axis gizmos.
+- Ctrl+Z / Ctrl+Y undo and redo for gizmo transform edits.
 
-## Not yet implemented
+## Remaining Editor Foundation work
 
-- Interactive translate/rotate/scale gizmos.
-- Ray-based object picking and selection highlighting.
+- Plane/center gizmo handles, precise rotation constraints and world/local space toggle.
+- General mesh picking and selection highlighting for imported assets.
+- Undo/redo for Inspector edits and entity create/delete/reparent operations.
 - Transform snapping and grid settings UI.
 - View orientation cube and orthographic camera modes.
 - Full parent/child hierarchy and drag/drop.
