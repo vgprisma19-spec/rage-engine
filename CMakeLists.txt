@@ -33,7 +33,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(glfw)
 
 set(RAGE_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
-file(MAKE_DIRECTORY "${RAGE_SHADER_OUTPUT_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${RAGE_SHADER_OUTPUT_DIR}")
 set(RAGE_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/basic.vert.spv")
 set(RAGE_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/basic.frag.spv")
 
@@ -55,22 +55,13 @@ add_custom_command(
 )
 add_custom_target(rage_shaders ALL DEPENDS "${RAGE_VERTEX_SPV}" "${RAGE_FRAGMENT_SPV}")
 
-configure_file(
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/core/BuildConfig.hpp.in"
-  "${CMAKE_CURRENT_BINARY_DIR}/generated/BuildConfig.hpp"
-  @ONLY
-)
-
 add_library(rage_core
   src/core/Engine.cpp
   src/platform/Window.cpp
   src/render/VulkanContext.cpp
 )
 add_dependencies(rage_core rage_shaders)
-target_include_directories(rage_core
-  PUBLIC src
-  PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
-)
+target_include_directories(rage_core PUBLIC src)
 target_link_libraries(rage_core PUBLIC Vulkan::Vulkan glfw)
 target_compile_definitions(rage_core PUBLIC GLFW_INCLUDE_VULKAN)
 
@@ -91,5 +82,13 @@ if(RAGE_BUILD_EDITOR)
   target_link_libraries(RAGEEditor PRIVATE rage_core)
   set_target_properties(RAGEEditor PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:RAGEEditor>"
+  )
+  add_custom_command(TARGET RAGEEditor POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:RAGEEditor>/shaders"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${RAGE_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/basic.vert.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${RAGE_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/basic.frag.spv"
+    VERBATIM
   )
 endif()
