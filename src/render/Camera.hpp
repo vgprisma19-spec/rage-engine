@@ -8,6 +8,9 @@ public:
               bool allowViewportMouse, float scrollDelta, const glm::vec3& focusPoint);
   [[nodiscard]] glm::mat4 viewProjection(float aspectRatio) const;
   [[nodiscard]] const glm::vec3& position() const { return position_; }
+  [[nodiscard]] const glm::vec3& forward() const { return front_; }
+  [[nodiscard]] const glm::vec3& up() const { return up_; }
+  [[nodiscard]] glm::vec3 right() const { return glm::normalize(glm::cross(front_, up_)); }
 private:
   enum class DragMode { None, FreeLook, Orbit, Pan };
   void updateDirection();
