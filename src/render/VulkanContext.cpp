@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <limits>
 #include <vector>
+#include <unordered_set>
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -542,6 +543,106 @@ bool VulkanContext::createGeometryBuffers() {
   return true;
 }
 
+
+bool VulkanContext::ensureImportedMeshBuffers(const RenderInstance& instance) {
+  if (!instance.mesh || instance.mesh->vertices.empty() || instance.mesh->indices.empty()) return false;
+
+  auto& cached = importedMeshBuffers_[instance.entityId];
+  if (cached.source == instance.mesh.get() &&
+      cached.vertex != VK_NULL_HANDLE && cached.index != VK_NULL_HANDLE) {
+    return true;
+  }
+
+  if (cached.vertex != VK_NULL_HANDLE || cached.index != VK_NULL_HANDLE) {
+    vkDeviceWaitIdle(device_);
+    if (cached.vertex != VK_NULL_HANDLE) vkDestroyBuffer(device_, cached.vertex, nullptr);
+    if (cached.vertexMemory != VK_NULL_HANDLE) vkFreeMemory(device_, cached.vertexMemory, nullptr);
+    if (cached.index != VK_NULL_HANDLE) vkDestroyBuffer(device_, cached.index, nullptr);
+    if (cached.indexMemory != VK_NULL_HANDLE) vkFreeMemory(device_, cached.indexMemory, nullptr);
+    cached = {};
+  }
+
+  static_assert(sizeof(MeshVertex) == sizeof(Vertex),
+                "Imported mesh vertex layout must match the Vulkan pipeline vertex layout.");
+
+  const VkDeviceSize vertexSize =
+    static_cast<VkDeviceSize>(instance.mesh->vertices.size() * sizeof(MeshVertex));
+  const VkDeviceSize indexSize =
+    static_cast<VkDeviceSize>(instance.mesh->indices.size() * sizeof(std::uint32_t));
+
+  const auto upload = [this](const void* source, VkDeviceSize size,
+                             VkBufferUsageFlags finalUsage, const char* label,
+                             VkBuffer& destination, VkDeviceMemory& destinationMemory) {
+    VkBuffer staging = VK_NULL_HANDLE;
+    VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+    if (!createBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                      staging, stagingMemory)) return false;
+
+    void* mapped = nullptr;
+    if (!checkVk(vkMapMemory(device_, stagingMemory, 0, size, 0, &mapped),
+                 "vkMapMemory(imported mesh staging)")) {
+      vkDestroyBuffer(device_, staging, nullptr);
+      vkFreeMemory(device_, stagingMemory, nullptr);
+      return false;
+    }
+    std::memcpy(mapped, source, static_cast<std::size_t>(size));
+    vkUnmapMemory(device_, stagingMemory);
+
+    if (!createBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | finalUsage,
+                      VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, destination, destinationMemory)) {
+      vkDestroyBuffer(device_, staging, nullptr);
+      vkFreeMemory(device_, stagingMemory, nullptr);
+      return false;
+    }
+
+    const bool copied = copyBuffer(staging, destination, size);
+    vkDestroyBuffer(device_, staging, nullptr);
+    vkFreeMemory(device_, stagingMemory, nullptr);
+    if (!copied) {
+      if (destination != VK_NULL_HANDLE) vkDestroyBuffer(device_, destination, nullptr);
+      if (destinationMemory != VK_NULL_HANDLE) vkFreeMemory(device_, destinationMemory, nullptr);
+      destination = VK_NULL_HANDLE;
+      destinationMemory = VK_NULL_HANDLE;
+      std::cerr << "Failed to upload imported mesh " << label << ".\n";
+      return false;
+    }
+    return true;
+  };
+
+  if (!upload(instance.mesh->vertices.data(), vertexSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+              "vertex buffer", cached.vertex, cached.vertexMemory)) {
+    cached = {};
+    return false;
+  }
+  if (!upload(instance.mesh->indices.data(), indexSize, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+              "index buffer", cached.index, cached.indexMemory)) {
+    vkDestroyBuffer(device_, cached.vertex, nullptr);
+    vkFreeMemory(device_, cached.vertexMemory, nullptr);
+    cached = {};
+    return false;
+  }
+
+  cached.source = instance.mesh.get();
+  cached.indexCount = static_cast<std::uint32_t>(instance.mesh->indices.size());
+  return true;
+}
+
+void VulkanContext::destroyImportedMeshBuffers() {
+  if (device_ == VK_NULL_HANDLE) {
+    importedMeshBuffers_.clear();
+    return;
+  }
+  for (auto& [entityId, buffers] : importedMeshBuffers_) {
+    (void)entityId;
+    if (buffers.vertex != VK_NULL_HANDLE) vkDestroyBuffer(device_, buffers.vertex, nullptr);
+    if (buffers.vertexMemory != VK_NULL_HANDLE) vkFreeMemory(device_, buffers.vertexMemory, nullptr);
+    if (buffers.index != VK_NULL_HANDLE) vkDestroyBuffer(device_, buffers.index, nullptr);
+    if (buffers.indexMemory != VK_NULL_HANDLE) vkFreeMemory(device_, buffers.indexMemory, nullptr);
+  }
+  importedMeshBuffers_.clear();
+}
+
 bool VulkanContext::createSwapchain(GLFWwindow* window) {
   const auto support = querySwapchainSupport(physicalDevice_, surface_);
   if (support.formats.empty() || support.presentModes.empty()) {
@@ -999,8 +1100,6 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
   const VkDeviceSize vertexOffset = 0;
-  vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
-  vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
 
   const float fallbackAspect = static_cast<float>(swapchainExtent_.width) /
                                 static_cast<float>(std::max(swapchainExtent_.height, 1U));
@@ -1010,7 +1109,19 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
     const TransformPushConstants transforms{viewProjection * instance.model, instance.model};
     vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
                        0, sizeof(TransformPushConstants), &transforms);
-    vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
+
+    if (instance.mesh) {
+      const auto meshBuffers = importedMeshBuffers_.find(instance.entityId);
+      if (meshBuffers == importedMeshBuffers_.end()) continue;
+      const VkDeviceSize importedOffset = 0;
+      vkCmdBindVertexBuffers(commandBuffer, 0, 1, &meshBuffers->second.vertex, &importedOffset);
+      vkCmdBindIndexBuffer(commandBuffer, meshBuffers->second.index, 0, VK_INDEX_TYPE_UINT32);
+      vkCmdDrawIndexed(commandBuffer, meshBuffers->second.indexCount, 1, 0, 0, 0);
+    } else {
+      vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
+      vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+      vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
+    }
   }
 
   if (gridIndexCount_ > 0) {
@@ -1018,6 +1129,8 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
     const TransformPushConstants gridTransforms{viewProjection, identity};
     vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
                        0, sizeof(TransformPushConstants), &gridTransforms);
+    vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
+    vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
     vkCmdDrawIndexed(commandBuffer, gridIndexCount_, 1, gridFirstIndex_,
                      static_cast<std::int32_t>(gridVertexOffset_), 0);
   }
@@ -1041,6 +1154,39 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float
 
   if (!checkVk(vkWaitForFences(device_, 1, &inFlightFences_[currentFrame_], VK_TRUE,
                                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences")) return false;
+
+  std::unordered_set<std::uint64_t> activeImportedIds;
+  bool importedCacheChanged = false;
+  for (const auto& instance : instances) {
+    if (!instance.mesh) continue;
+    activeImportedIds.insert(instance.entityId);
+    const auto found = importedMeshBuffers_.find(instance.entityId);
+    if (found == importedMeshBuffers_.end() || found->second.source != instance.mesh.get()) {
+      importedCacheChanged = true;
+    }
+  }
+  for (const auto& [entityId, buffers] : importedMeshBuffers_) {
+    (void)buffers;
+    if (!activeImportedIds.contains(entityId)) importedCacheChanged = true;
+  }
+  if (importedCacheChanged && !checkVk(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle(imported mesh update)")) {
+    return false;
+  }
+  for (auto it = importedMeshBuffers_.begin(); it != importedMeshBuffers_.end();) {
+    if (!activeImportedIds.contains(it->first)) {
+      auto& buffers = it->second;
+      if (buffers.vertex != VK_NULL_HANDLE) vkDestroyBuffer(device_, buffers.vertex, nullptr);
+      if (buffers.vertexMemory != VK_NULL_HANDLE) vkFreeMemory(device_, buffers.vertexMemory, nullptr);
+      if (buffers.index != VK_NULL_HANDLE) vkDestroyBuffer(device_, buffers.index, nullptr);
+      if (buffers.indexMemory != VK_NULL_HANDLE) vkFreeMemory(device_, buffers.indexMemory, nullptr);
+      it = importedMeshBuffers_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (const auto& instance : instances) {
+    if (instance.mesh && !ensureImportedMeshBuffers(instance)) return false;
+  }
 
   std::uint32_t imageIndex = 0;
   const VkResult acquireResult = vkAcquireNextImageKHR(
@@ -1214,6 +1360,7 @@ void VulkanContext::shutdown() {
   if (device_ != VK_NULL_HANDLE) {
     vkDeviceWaitIdle(device_);
     shutdownEditorUi();
+    destroyImportedMeshBuffers();
     cleanupSwapchain();
 
     if (vertexBuffer_ != VK_NULL_HANDLE) vkDestroyBuffer(device_, vertexBuffer_, nullptr);
