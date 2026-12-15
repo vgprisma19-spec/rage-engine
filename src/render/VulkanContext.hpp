@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -42,7 +43,7 @@ private:
   bool recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint32_t imageIndex);
   bool recreateSwapchain(GLFWwindow* window);
   void cleanupSwapchain();
-  bool loadShader(const std::string& path, std::vector<std::uint32_t>& code) const;
+  bool loadShader(const std::filesystem::path& path, std::vector<std::uint32_t>& code) const;
 
   VkInstance instance_{VK_NULL_HANDLE};
   VkSurfaceKHR surface_{VK_NULL_HANDLE};
