@@ -37,7 +37,7 @@ bool EditorLayer::initialize(){
 }
 void EditorLayer::render(Scene& scene){
  if(!initialized_)return; const ImVec2 d=ImGui::GetIO().DisplaySize;
- if(d.x<640||d.y<420){viewportRect_={0.0F};viewportHovered_=false;ImGui::SetNextWindowPos({0,0});ImGui::SetNextWindowSize(d);
+ if(d.x<640||d.y<420){viewportRect_=glm::vec4(0.0F);viewportHovered_=false;viewportAspect_=d.x/std::max(d.y,1.0F);ImGui::SetNextWindowPos({0,0});ImGui::SetNextWindowSize(d);
   ImGui::Begin("RAGE Editor",nullptr,ImGuiWindowFlags_NoDecoration);
   ImGui::TextUnformatted("RAGE Engine Editor");ImGui::TextUnformatted("Increase window size to show panels.");
   ImGui::End();ImGui::Render();return;}
