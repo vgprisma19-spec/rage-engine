@@ -43,7 +43,8 @@ void EditorLayer::render(Scene& scene){
   ImGui::End();ImGui::Render();return;}
  const float top=44, bottom=std::clamp(d.y*.25F,170.0F,245.0F);
  const float left=std::clamp(d.x*.18F,220.0F,285.0F),right=std::clamp(d.x*.22F,285.0F,350.0F);
- const float vw=std::max(120.0F,d.x-left-right),vh=std::max(120.0F,d.y-top-bottom); viewportAspect_=vw/vh;\n  viewportHovered_=false;
+ const float vw=std::max(120.0F,d.x-left-right),vh=std::max(120.0F,d.y-top-bottom); viewportAspect_=vw/vh;
+  viewportHovered_=false;
  if(selectedEntity_==0&&!scene.entities().empty())selectedEntity_=scene.entities().front().id;
  renderToolbar(scene);renderHierarchy(scene,left,vh);renderInspector(scene,right,vh,d.x-right);
  renderViewport(left,top,vw,vh);renderContentBrowser(left,d.y-bottom,vw,bottom);ImGui::Render();
