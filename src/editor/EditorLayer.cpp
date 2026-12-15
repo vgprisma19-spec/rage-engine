@@ -866,7 +866,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   ImGui::PopStyleColor();
 }
 
-void EditorLayer::renderContentBrowser(float x, float y, float width, float height) {
+void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float width, float height) {
   static const char* tabs[]{"TEXTURES", "MODELS", "SCRIPTS", "PRESETS"};
   static const char* folders[]{"Textures", "Models", "Scripts", "Presets"};
   ImGui::SetNextWindowPos({x, y});
@@ -884,6 +884,57 @@ void EditorLayer::renderContentBrowser(float x, float y, float width, float heig
   }
 
   const auto folder = std::filesystem::path("Assets") / folders[activeAssetTab_];
+  if (activeAssetTab_ == 1) {
+    if (ImGui::Button("IMPORT OBJ", {112.0F, 27.0F})) {
+      const auto selectedFile = chooseObjFile();
+      if (selectedFile) {
+        const SceneSnapshot before = scene.snapshot();
+        std::filesystem::path destination;
+        bool copiedAsset = false;
+        try {
+          std::filesystem::create_directories(folder);
+          destination = folder / selectedFile->filename();
+          std::error_code canonicalError;
+          const auto sourceCanonical = std::filesystem::weakly_canonical(*selectedFile, canonicalError);
+          canonicalError.clear();
+          const auto targetCanonical = std::filesystem::weakly_canonical(destination, canonicalError);
+          bool sameFile = !canonicalError && sourceCanonical == targetCanonical;
+
+          if (!sameFile && std::filesystem::exists(destination)) {
+            const auto stem = selectedFile->stem().string();
+            const auto extension = selectedFile->extension().string();
+            unsigned int suffix = 1;
+            do {
+              destination = folder / (stem + "_" + std::to_string(suffix++) + extension);
+            } while (std::filesystem::exists(destination));
+          }
+          if (!sameFile) {
+            std::filesystem::copy_file(*selectedFile, destination,
+                                       std::filesystem::copy_options::none);
+            copiedAsset = true;
+          } else {
+            destination = *selectedFile;
+          }
+
+          std::string importError;
+          if (scene.importObj(destination, &importError)) {
+            selectedEntity_ = scene.entities().back().id;
+            recordCommand(scene, before, "Import OBJ model");
+            statusMessage_ = "Imported " + destination.filename().string();
+          } else {
+            if (copiedAsset) {
+              std::error_code removeError;
+              std::filesystem::remove(destination, removeError);
+            }
+            statusMessage_ = "OBJ import failed: " + importError;
+          }
+        } catch (const std::exception& exception) {
+          statusMessage_ = "OBJ import failed: " + std::string(exception.what());
+        }
+      }
+    }
+    ImGui::SameLine();
+  }
   if (ImGui::Button("ADD", {82.0F, 27.0F})) {
     try {
       std::filesystem::create_directories(folder);
