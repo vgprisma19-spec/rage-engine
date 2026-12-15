@@ -18,6 +18,7 @@ public:
  bool drawFrame(GLFWwindow* window,bool framebufferResized,float deltaSeconds,bool viewportHovered,float viewportAspect,const glm::vec4& viewportRect,const glm::vec3& focusPoint,std::span<const RenderInstance> instances);
  void waitIdle()const;void shutdown();
  [[nodiscard]]const std::string& deviceName()const{return deviceName_;}
+ [[nodiscard]]const Camera& camera()const{return camera_;}
 private:
  static constexpr std::uint32_t kFramesInFlight=2;
  bool createInstance();bool selectPhysicalDevice();bool createLogicalDevice();
