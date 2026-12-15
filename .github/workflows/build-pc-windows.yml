@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Invoke-RestMethod "https://vulkan.lunarg.com/sdk/latest.json").windows
-          $installer = Join-Path $env:RUNNER_TEMP "VulkanSDK-$version-Installer.exe"
+          $installer = Join-Path $env:RUNNER_TEMP "vulkansdk-windows-X64-$version.exe"
           $url = "https://sdk.lunarg.com/sdk/download/$version/windows/VulkanSDK-$version-Installer.exe"
           Invoke-WebRequest -Uri $url -OutFile $installer
           & $installer --accept-licenses --default-answer --confirm-command install
