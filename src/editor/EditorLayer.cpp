@@ -648,6 +648,11 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       entity->meshRenderer.emplace();
       recordCommand(scene, before, "Add Mesh Renderer component");
     }
+    if (!entity->material && ImGui::MenuItem("Material")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->material.emplace();
+      recordCommand(scene, before, "Add Material component");
+    }
     if (!entity->camera && ImGui::MenuItem("Camera")) {
       const SceneSnapshot before = scene.snapshot();
       entity->camera.emplace();
@@ -689,6 +694,70 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         const SceneSnapshot before = scene.snapshot();
         entity->meshRenderer.reset();
         recordCommand(scene, before, "Remove Mesh Renderer component");
+      }
+    }
+  }
+
+  if (entity->material) {
+    if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
+      ImGui::TextDisabled("METALLIC / ROUGHNESS PBR DATA");
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::ColorEdit4("Base Color",
+          glm::value_ptr(entity->material->baseColor));
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Metallic",
+          &entity->material->metallic, 0.0F, 1.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Roughness",
+          &entity->material->roughness, 0.02F, 1.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Ambient Occlusion",
+          &entity->material->ambientOcclusion, 0.0F, 1.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::ColorEdit3("Emissive Color",
+          glm::value_ptr(entity->material->emissiveColor));
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Emissive Strength",
+          &entity->material->emissiveStrength, 0.025F, 0.0F, 100000.0F);
+        trackLastItem(before, changed);
+      }
+
+      const auto editTexturePath = [this, &scene](const char* label, std::string& path) {
+        std::array<char, 512> buffer{};
+        const auto length = (std::min)(path.size(), buffer.size() - 1);
+        std::memcpy(buffer.data(), path.data(), length);
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::InputText(label, buffer.data(), buffer.size());
+        if (changed) path = buffer.data();
+        trackLastItem(before, changed);
+      };
+      editTexturePath("Base Color Texture", entity->material->baseColorTexture);
+      editTexturePath("Normal Texture", entity->material->normalTexture);
+      editTexturePath("Metallic/Roughness Texture", entity->material->metallicRoughnessTexture);
+      editTexturePath("Occlusion Texture", entity->material->occlusionTexture);
+      editTexturePath("Emissive Texture", entity->material->emissiveTexture);
+
+      ImGui::TextWrapped("Material values are stored in the scene; PBR shading and texture sampling will be connected in the renderer milestone.");
+      if (ImGui::SmallButton("Remove Material")) {
+        const SceneSnapshot before = scene.snapshot();
+        entity->material.reset();
+        recordCommand(scene, before, "Remove Material component");
       }
     }
   }
