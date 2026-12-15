@@ -607,10 +607,23 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
     trackLastItem(before, changed);
   }
 
-  ImGui::TextDisabled("ID %llu", static_cast<unsigned long long>(entity->id));
-  ImGui::TextDisabled("TYPE %s", kindLabel(entity->kind));
+  ImGui::TextDisabled("ID %llu | TYPE %s",
+                      static_cast<unsigned long long>(entity->id), kindLabel(entity->kind));
+  if (entity->parentId != 0) {
+    const Entity* parent = scene.findEntity(entity->parentId);
+    ImGui::TextDisabled("PARENT: %s", parent ? parent->name.c_str() : "Missing");
+  } else {
+    ImGui::TextDisabled("PARENT: ROOT");
+  }
+
+  {
+    const SceneSnapshot before = scene.snapshot();
+    const bool changed = ImGui::Checkbox("Visible", &entity->visible);
+    trackLastItem(before, changed);
+  }
   ImGui::Separator();
   ImGui::TextUnformatted("Transform");
+  ImGui::TextDisabled(entity->parentId != 0 ? "LOCAL SPACE (relative to parent)" : "ROOT / WORLD SPACE");
   {
     const SceneSnapshot before = scene.snapshot();
     const bool changed = ImGui::DragFloat3("Position", glm::value_ptr(entity->transform.position), 0.05F);
@@ -627,30 +640,130 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
                                            0.025F, 0.001F, 1000.0F);
     trackLastItem(before, changed);
   }
-  {
-    const SceneSnapshot before = scene.snapshot();
-    const bool changed = ImGui::Checkbox("Visible", &entity->visible);
-    trackLastItem(before, changed);
+
+  ImGui::Separator();
+  ImGui::TextUnformatted("Components");
+  if (ImGui::Button("+ Add Component", {-1.0F, 25.0F})) {
+    ImGui::OpenPopup("AddComponentPopup");
+  }
+  if (ImGui::BeginPopup("AddComponentPopup")) {
+    if (!entity->meshRenderer && ImGui::MenuItem("Mesh Renderer")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->meshRenderer.emplace();
+      recordCommand(scene, before, "Add Mesh Renderer component");
+    }
+    if (!entity->camera && ImGui::MenuItem("Camera")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->camera.emplace();
+      recordCommand(scene, before, "Add Camera component");
+    }
+    if (!entity->directionalLight && ImGui::MenuItem("Directional Light")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->directionalLight.emplace();
+      recordCommand(scene, before, "Add Directional Light component");
+    }
+    ImGui::EndPopup();
   }
 
-  if (entity->kind == EntityKind::Mesh) {
-    ImGui::Separator();
-    ImGui::TextUnformatted("Mesh Renderer");
-    if (entity->meshRenderer && entity->meshRenderer->geometry) {
-      ImGui::TextWrapped("Imported OBJ: %s", entity->meshRenderer->assetPath.c_str());
-      ImGui::Text("Vertices: %zu | Triangles: %zu",
-                  entity->meshRenderer->geometry->vertices.size(), entity->meshRenderer->geometry->indices.size() / 3U);
-    } else {
-      ImGui::TextDisabled("Primitive: Cube");
-      ImGui::TextDisabled("Material system is being rebuilt");
+  if (entity->meshRenderer) {
+    if (ImGui::CollapsingHeader("Mesh Renderer", ImGuiTreeNodeFlags_DefaultOpen)) {
+      ImGui::TextWrapped("Asset: %s", entity->meshRenderer->assetPath.empty()
+        ? "Built-in primitive" : entity->meshRenderer->assetPath.c_str());
+      if (entity->meshRenderer->geometry) {
+        ImGui::Text("Vertices: %zu | Triangles: %zu",
+          entity->meshRenderer->geometry->vertices.size(),
+          entity->meshRenderer->geometry->indices.size() / 3U);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::ColorEdit3("Tint", glm::value_ptr(entity->meshRenderer->tint));
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::Checkbox("Cast Shadows", &entity->meshRenderer->castShadows);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::Checkbox("Receive Shadows", &entity->meshRenderer->receiveShadows);
+        trackLastItem(before, changed);
+      }
+      if (ImGui::SmallButton("Remove Mesh Renderer")) {
+        const SceneSnapshot before = scene.snapshot();
+        entity->meshRenderer.reset();
+        recordCommand(scene, before, "Remove Mesh Renderer component");
+      }
     }
-  } else if (entity->kind == EntityKind::Camera) {
-    ImGui::Separator();
-    ImGui::TextUnformatted("Camera Component");
-  } else if (entity->kind == EntityKind::DirectionalLight) {
-    ImGui::Separator();
-    ImGui::TextUnformatted("Directional Light Component");
   }
+
+  if (entity->camera) {
+    if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Field of View", &entity->camera->fieldOfView,
+                                              0.25F, 10.0F, 120.0F, "%.1f deg");
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Near Clip", &entity->camera->nearClip,
+                                              0.01F, 0.001F, 100.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Far Clip", &entity->camera->farClip,
+                                              1.0F, 1.0F, 100000.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::Checkbox("Primary Camera", &entity->camera->primary);
+        trackLastItem(before, changed);
+      }
+      if (ImGui::SmallButton("Remove Camera")) {
+        const SceneSnapshot before = scene.snapshot();
+        entity->camera.reset();
+        recordCommand(scene, before, "Remove Camera component");
+      }
+    }
+  }
+
+  if (entity->directionalLight) {
+    if (ImGui::CollapsingHeader("Directional Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat3("Direction",
+          glm::value_ptr(entity->directionalLight->direction), 0.01F, -1.0F, 1.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::ColorEdit3("Light Color",
+          glm::value_ptr(entity->directionalLight->color));
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Intensity",
+          &entity->directionalLight->intensity, 0.025F, 0.0F, 100000.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::Checkbox("Light Cast Shadows",
+          &entity->directionalLight->castShadows);
+        trackLastItem(before, changed);
+      }
+      if (ImGui::SmallButton("Remove Directional Light")) {
+        const SceneSnapshot before = scene.snapshot();
+        entity->directionalLight.reset();
+        recordCommand(scene, before, "Remove Directional Light component");
+      }
+    }
+  }
+
   ImGui::End();
 }
 void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
