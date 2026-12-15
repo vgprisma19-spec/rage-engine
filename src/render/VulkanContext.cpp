@@ -347,7 +347,7 @@ bool VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
   try {
     allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits, properties);
   } catch (const std::exception& error) {
-    std::cerr << error.what() << '\\n';
+    std::cerr << error.what() << '\n';
     vkDestroyBuffer(device_, buffer, nullptr);
     buffer = VK_NULL_HANDLE;
     return false;
