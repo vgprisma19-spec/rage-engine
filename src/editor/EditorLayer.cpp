@@ -19,6 +19,7 @@
 #include <vector>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 namespace rage {
 namespace {
@@ -691,12 +692,11 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
         const glm::vec3 movement = currentHit - gizmoStartPlaneHit_;
         float deltaA = glm::dot(movement, gizmoWorldAxis_);
         float deltaB = glm::dot(movement, gizmoWorldAxisB_);
-        if (snapEnabled_) {
-          deltaA = std::round(deltaA / moveSnapStep_) * moveSnapStep_;
-          deltaB = std::round(deltaB / moveSnapStep_) * moveSnapStep_;
-        }
-
         if (gizmoMode_ == GizmoMode::Translate) {
+          if (snapEnabled_) {
+            deltaA = std::round(deltaA / moveSnapStep_) * moveSnapStep_;
+            deltaB = std::round(deltaB / moveSnapStep_) * moveSnapStep_;
+          }
           selected->transform.position =
             gizmoStartPosition_ + gizmoWorldAxis_ * deltaA + gizmoWorldAxisB_ * deltaB;
         } else {
