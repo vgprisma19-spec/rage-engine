@@ -225,7 +225,26 @@ bool EditorLayer::initialize() {
 
 void EditorLayer::render(Scene& scene, const Camera& camera) {
   if (!initialized_) return;
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const ImGuiIO& io = ImGui::GetIO();
+  const ImVec2 display = io.DisplaySize;
+
+  // Transform editing shortcuts are disabled while a text field owns keyboard input.
+  if (!io.WantCaptureKeyboard && io.KeyCtrl) {
+    const bool undoPressed = ImGui::IsKeyPressed(ImGuiKey_Z, false) && !io.KeyShift;
+    const bool redoPressed = ImGui::IsKeyPressed(ImGuiKey_Y, false) ||
+                             (ImGui::IsKeyPressed(ImGuiKey_Z, false) && io.KeyShift);
+    if (undoPressed && !undoHistory_.empty()) {
+      const TransformCommand command = undoHistory_.back();
+      undoHistory_.pop_back();
+      applyTransformCommand(scene, command, false);
+      redoHistory_.push_back(command);
+    } else if (redoPressed && !redoHistory_.empty()) {
+      const TransformCommand command = redoHistory_.back();
+      redoHistory_.pop_back();
+      applyTransformCommand(scene, command, true);
+      undoHistory_.push_back(command);
+    }
+  }
 
   if (display.x < 640.0F || display.y < 420.0F) {
     viewportRect_ = glm::vec4(0.0F);
@@ -503,8 +522,29 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
     }
   }
   if (gizmoDragging_ && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+    if (Entity* edited = scene.findEntity(gizmoStartEntityId_)) {
+      TransformCommand command;
+      command.entityId = edited->id;
+      command.beforePosition = gizmoStartPosition_;
+      command.beforeRotation = gizmoStartRotation_;
+      command.beforeScale = gizmoStartScale_;
+      command.afterPosition = edited->transform.position;
+      command.afterRotation = edited->transform.rotation;
+      command.afterScale = edited->transform.scale;
+
+      const bool changed =
+        glm::length(command.afterPosition - command.beforePosition) > 0.0001F ||
+        glm::length(command.afterRotation - command.beforeRotation) > 0.0001F ||
+        glm::length(command.afterScale - command.beforeScale) > 0.0001F;
+      if (changed) {
+        if (undoHistory_.size() >= 128) undoHistory_.erase(undoHistory_.begin());
+        undoHistory_.push_back(command);
+        redoHistory_.clear();
+      }
+    }
     gizmoDragging_ = false;
     gizmoDragAxis_ = GizmoAxis::None;
+    gizmoStartEntityId_ = 0;
   }
 
   ImVec2 gizmoCenter{0.0F, 0.0F};
@@ -644,6 +684,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
     if (hitAxis != GizmoAxis::None && selected) {
       gizmoDragAxis_ = hitAxis;
       gizmoDragging_ = true;
+      gizmoStartEntityId_ = selected->id;
       gizmoStartMouse_ = {mouse.x, mouse.y};
       gizmoStartPosition_ = selected->transform.position;
       gizmoStartRotation_ = selected->transform.rotation;
@@ -679,7 +720,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
 
   drawList->AddText({viewportPosition.x + 12.0F, viewportPosition.y + viewportSize.y - 25.0F},
                     IM_COL32(195, 185, 220, 215),
-                    "LMB SELECT / DRAG GIZMO | RMB+WASD FLY | MMB ORBIT | SHIFT+MMB PAN | WHEEL ZOOM | F FOCUS");
+                    "LMB SELECT / DRAG | CTRL+Z UNDO | CTRL+Y REDO | RMB FLY | MMB ORBIT | WHEEL ZOOM");
 
   drawList->PopClipRect();
   ImGui::End();
@@ -761,10 +802,23 @@ void EditorLayer::loadScene(Scene& scene) {
     selectionInitialized_ = true;
     gizmoDragging_ = false;
     gizmoDragAxis_ = GizmoAxis::None;
+    gizmoStartEntityId_ = 0;
+    undoHistory_.clear();
+    redoHistory_.clear();
     statusMessage_ = "Loaded " + scenePath_;
   } else {
     statusMessage_ = "Load failed: " + error;
   }
+}
+
+
+void EditorLayer::applyTransformCommand(Scene& scene, const TransformCommand& command,
+                                        bool useAfter) {
+  Entity* entity = scene.findEntity(command.entityId);
+  if (!entity) return;
+  entity->transform.position = useAfter ? command.afterPosition : command.beforePosition;
+  entity->transform.rotation = useAfter ? command.afterRotation : command.beforeRotation;
+  entity->transform.scale = useAfter ? command.afterScale : command.beforeScale;
 }
 
 } // namespace rage
