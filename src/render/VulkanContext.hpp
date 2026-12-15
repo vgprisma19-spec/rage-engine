@@ -15,7 +15,7 @@ public:
  VulkanContext()=default;~VulkanContext();
  VulkanContext(const VulkanContext&)=delete;VulkanContext& operator=(const VulkanContext&)=delete;
  bool initialize(GLFWwindow* window);void beginEditorFrame();
- bool drawFrame(GLFWwindow* window,bool framebufferResized,float deltaSeconds,bool viewportHovered,float viewportAspect,const glm::vec3& focusPoint,std::span<const RenderInstance> instances);
+ bool drawFrame(GLFWwindow* window,bool framebufferResized,float deltaSeconds,bool viewportHovered,float viewportAspect,const glm::vec4& viewportRect,const glm::vec3& focusPoint,std::span<const RenderInstance> instances);
  void waitIdle()const;void shutdown();
  [[nodiscard]]const std::string& deviceName()const{return deviceName_;}
 private:
@@ -26,7 +26,7 @@ private:
  bool createDepthResources();bool createRenderPass();bool createGraphicsPipeline();bool createFramebuffers();
  bool createCommandPool();bool createCommandBuffers();bool createSyncObjects();bool createImGuiDescriptorPool();
  bool initializeImGuiRenderer();void shutdownImGuiRenderer();bool initializeEditorUi(GLFWwindow*);void shutdownEditorUi();
- bool recordCommandBuffer(VkCommandBuffer,std::uint32_t,float viewportAspect,std::span<const RenderInstance>);
+ bool recordCommandBuffer(VkCommandBuffer,std::uint32_t,float viewportAspect,const glm::vec4& viewportRect,std::span<const RenderInstance>);
  bool recreateSwapchain(GLFWwindow*);void cleanupSwapchain();void cleanupDepthResources();
  bool loadShader(const std::filesystem::path&,std::vector<std::uint32_t>&)const;
  std::uint32_t findMemoryType(std::uint32_t,VkMemoryPropertyFlags)const;VkFormat findDepthFormat()const;
