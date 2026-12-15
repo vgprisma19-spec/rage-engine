@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RAGEEngine VERSION 0.2.0 LANGUAGES CXX)
+project(RAGEEngine VERSION 0.3.0 LANGUAGES CXX)
 
 option(RAGE_BUILD_EDITOR "Build the RAGE desktop editor" ON)
 option(RAGE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
@@ -30,7 +30,13 @@ FetchContent_Declare(
   GIT_TAG 3.4
   GIT_SHALLOW TRUE
 )
-FetchContent_MakeAvailable(glfw)
+FetchContent_Declare(
+  glm
+  GIT_REPOSITORY https://github.com/g-truc/glm.git
+  GIT_TAG 1.0.1
+  GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(glfw glm)
 
 set(RAGE_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${RAGE_SHADER_OUTPUT_DIR}")
@@ -58,12 +64,13 @@ add_custom_target(rage_shaders ALL DEPENDS "${RAGE_VERTEX_SPV}" "${RAGE_FRAGMENT
 add_library(rage_core
   src/core/Engine.cpp
   src/platform/Window.cpp
+  src/render/Camera.cpp
   src/render/VulkanContext.cpp
 )
 add_dependencies(rage_core rage_shaders)
 target_include_directories(rage_core PUBLIC src)
-target_link_libraries(rage_core PUBLIC Vulkan::Vulkan glfw)
-target_compile_definitions(rage_core PUBLIC GLFW_INCLUDE_VULKAN)
+target_link_libraries(rage_core PUBLIC Vulkan::Vulkan glfw glm::glm)
+target_compile_definitions(rage_core PUBLIC GLFW_INCLUDE_VULKAN GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
 
 if(MSVC)
   target_compile_options(rage_core PRIVATE /W4 /permissive-)
