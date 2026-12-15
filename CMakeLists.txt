@@ -60,7 +60,7 @@ else()
 endif()
 if(RAGE_BUILD_EDITOR)
  add_executable(RAGEEditor src/main.cpp)
- target_link_libraries(RAGEEditor PRIVATE rage_core)
+ target_link_libraries(RAGEEditor PRIVATE rage_core comdlg32)
  set_target_properties(RAGEEditor PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:RAGEEditor>")
  add_custom_command(TARGET RAGEEditor POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:RAGEEditor>/shaders"
