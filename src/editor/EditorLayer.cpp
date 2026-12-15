@@ -617,7 +617,6 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   drawList->PushClipRect(viewportPosition,
                          {viewportPosition.x + viewportSize.x,
                           viewportPosition.y + viewportSize.y}, true);
-
   drawList->AddText({viewportPosition.x + 12.0F, viewportPosition.y + 10.0F},
                     IM_COL32(210, 200, 235, 220), "SCENE VIEW | PERSPECTIVE");
 
@@ -625,53 +624,112 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   const auto modeButton = [this](const char* label, GizmoMode mode) {
     const bool active = gizmoMode_ == mode;
     if (active) ImGui::PushStyleColor(ImGuiCol_Button, {0.38F, 0.27F, 0.66F, 1.0F});
-    const bool clicked = ImGui::Button(label, {72.0F, 25.0F});
+    const bool clicked = ImGui::Button(label, {66.0F, 25.0F});
     if (active) ImGui::PopStyleColor();
     if (clicked) {
       gizmoMode_ = mode;
       gizmoDragging_ = false;
       gizmoDragAxis_ = GizmoAxis::None;
+      gizmoDragPlane_ = GizmoPlane::None;
     }
   };
   modeButton("MOVE", GizmoMode::Translate);
-  ImGui::SameLine(0.0F, 5.0F);
+  ImGui::SameLine(0.0F, 4.0F);
   modeButton("ROTATE", GizmoMode::Rotate);
-  ImGui::SameLine(0.0F, 5.0F);
+  ImGui::SameLine(0.0F, 4.0F);
   modeButton("SCALE", GizmoMode::Scale);
+  ImGui::SameLine(0.0F, 9.0F);
+
+  const char* spaceLabel = transformSpace_ == TransformSpace::World ? "WORLD" : "LOCAL";
+  if (ImGui::Button(spaceLabel, {68.0F, 25.0F})) {
+    transformSpace_ = transformSpace_ == TransformSpace::World
+      ? TransformSpace::Local : TransformSpace::World;
+    gizmoDragging_ = false;
+  }
+  ImGui::SameLine(0.0F, 8.0F);
+  ImGui::Checkbox("SNAP", &snapEnabled_);
+  if (snapEnabled_) {
+    ImGui::SameLine(0.0F, 5.0F);
+    ImGui::SetNextItemWidth(64.0F);
+    if (gizmoMode_ == GizmoMode::Translate) {
+      ImGui::DragFloat("##MoveSnap", &moveSnapStep_, 0.025F, 0.01F, 100.0F, "%.2f");
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Movement snap step");
+    } else if (gizmoMode_ == GizmoMode::Rotate) {
+      ImGui::DragFloat("##RotateSnap", &rotationSnapStep_, 0.5F, 1.0F, 90.0F, "%.1f deg");
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rotation snap in degrees");
+    } else {
+      ImGui::DragFloat("##ScaleSnap", &scaleSnapStep_, 0.01F, 0.01F, 10.0F, "%.2f");
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale snap step");
+    }
+  }
 
   const glm::mat4 viewProjection = camera.viewProjection(viewportAspect_);
   Entity* selected = scene.findEntity(selectedEntity_);
   const ImVec2 mouse = ImGui::GetIO().MousePos;
 
   if (gizmoDragging_ && selected && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-    const glm::vec2 currentMouse{mouse.x, mouse.y};
+    const int axisIndex = gizmoDragAxis_ == GizmoAxis::X ? 0 :
+                          gizmoDragAxis_ == GizmoAxis::Y ? 1 : 2;
+
     if (gizmoMode_ == GizmoMode::Rotate) {
-      const glm::vec2 offset = currentMouse - gizmoCenterScreen_;
+      const glm::vec2 offset{mouse.x - gizmoCenterScreen_.x,
+                             mouse.y - gizmoCenterScreen_.y};
       const float angle = std::atan2(offset.y, offset.x);
       float deltaAngle = angle - gizmoStartAngle_;
       while (deltaAngle > kPi) deltaAngle -= 2.0F * kPi;
       while (deltaAngle < -kPi) deltaAngle += 2.0F * kPi;
-      const int axisIndex = gizmoDragAxis_ == GizmoAxis::X ? 0 :
-                            gizmoDragAxis_ == GizmoAxis::Y ? 1 : 2;
-      selected->transform.rotation[axisIndex] =
-        gizmoStartRotation_[axisIndex] + glm::degrees(deltaAngle);
+      float deltaDegrees = glm::degrees(deltaAngle);
+      if (snapEnabled_) {
+        deltaDegrees = std::round(deltaDegrees / rotationSnapStep_) * rotationSnapStep_;
+      }
+      selected->transform.rotation[axisIndex] = gizmoStartRotation_[axisIndex] + deltaDegrees;
+    } else if (gizmoDragPlane_ != GizmoPlane::None) {
+      glm::vec3 currentHit{0.0F};
+      if (intersectMouseRayPlane(camera, viewportAspect_, mouse, viewportPosition,
+                                 viewportSize, gizmoStartPosition_, gizmoPlaneNormal_,
+                                 currentHit)) {
+        const glm::vec3 movement = currentHit - gizmoStartPlaneHit_;
+        float deltaA = glm::dot(movement, gizmoWorldAxis_);
+        float deltaB = glm::dot(movement, gizmoWorldAxisB_);
+        if (snapEnabled_) {
+          deltaA = std::round(deltaA / moveSnapStep_) * moveSnapStep_;
+          deltaB = std::round(deltaB / moveSnapStep_) * moveSnapStep_;
+        }
+
+        if (gizmoMode_ == GizmoMode::Translate) {
+          selected->transform.position =
+            gizmoStartPosition_ + gizmoWorldAxis_ * deltaA + gizmoWorldAxisB_ * deltaB;
+        } else {
+          float scaleA = deltaA * 0.75F;
+          float scaleB = deltaB * 0.75F;
+          if (snapEnabled_) {
+            scaleA = std::round(scaleA / scaleSnapStep_) * scaleSnapStep_;
+            scaleB = std::round(scaleB / scaleSnapStep_) * scaleSnapStep_;
+          }
+          selected->transform.scale[gizmoPlaneAxisA_] =
+            std::max(0.001F, gizmoStartScale_[gizmoPlaneAxisA_] + scaleA);
+          selected->transform.scale[gizmoPlaneAxisB_] =
+            std::max(0.001F, gizmoStartScale_[gizmoPlaneAxisB_] + scaleB);
+        }
+      }
     } else {
-      const glm::vec2 delta = currentMouse - gizmoStartMouse_;
+      const glm::vec2 delta{mouse.x - gizmoStartMouse_.x, mouse.y - gizmoStartMouse_.y};
       const float projectedPixels = glm::dot(delta, gizmoScreenAxis_);
-      const float worldDelta =
+      float worldDelta =
         (projectedPixels / std::max(gizmoScreenLength_, 1.0F)) * gizmoWorldLength_;
-      const int axisIndex = gizmoDragAxis_ == GizmoAxis::X ? 0 :
-                            gizmoDragAxis_ == GizmoAxis::Y ? 1 : 2;
+
       if (gizmoMode_ == GizmoMode::Translate) {
-        selected->transform.position =
-          gizmoStartPosition_ + gizmoWorldAxis_ * worldDelta;
+        if (snapEnabled_) worldDelta = std::round(worldDelta / moveSnapStep_) * moveSnapStep_;
+        selected->transform.position = gizmoStartPosition_ + gizmoWorldAxis_ * worldDelta;
       } else {
-        const float scaleDelta = worldDelta * 0.75F;
+        float scaleDelta = worldDelta * 0.75F;
+        if (snapEnabled_) scaleDelta = std::round(scaleDelta / scaleSnapStep_) * scaleSnapStep_;
         selected->transform.scale[axisIndex] =
           std::max(0.001F, gizmoStartScale_[axisIndex] + scaleDelta);
       }
     }
   }
+
   if (gizmoDragging_ && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
     if (Entity* edited = scene.findEntity(gizmoStartEntityId_)) {
       const bool changed =
@@ -689,10 +747,18 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   ImVec2 gizmoCenter{0.0F, 0.0F};
   std::array<GizmoAxisVisual, 3> axisVisuals{};
   std::array<std::vector<ImVec2>, 3> rotationRings{};
+  struct PlaneVisual {
+    GizmoPlane plane{GizmoPlane::None};
+    int axisA{0};
+    int axisB{1};
+    std::array<ImVec2, 4> points{};
+    bool visible{false};
+  };
+  std::array<PlaneVisual, 3> planeVisuals{};
   float gizmoWorldLength = 1.0F;
-  bool hasGizmo = selected && selected->kind == EntityKind::Mesh && selected->visible &&
-                  projectToScreen(viewProjection, selected->transform.position,
-                                  viewportPosition, viewportSize, gizmoCenter);
+  const bool hasGizmo = selected && selected->kind == EntityKind::Mesh && selected->visible &&
+    projectToScreen(viewProjection, selected->transform.position,
+                    viewportPosition, viewportSize, gizmoCenter);
 
   if (hasGizmo) {
     const float cameraDistance = glm::length(camera.position() - selected->transform.position);
@@ -700,15 +766,25 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
     gizmoWorldLength_ = gizmoWorldLength;
     gizmoCenterScreen_ = {gizmoCenter.x, gizmoCenter.y};
 
-    // Outline the selected unit cube using the same transform used by the renderer.
+    const glm::mat4 rotationMatrix = transformSpace_ == TransformSpace::Local
+      ? entityRotationMatrix(*selected) : glm::mat4(1.0F);
+    std::array<glm::vec3, 3> worldAxes{};
+    for (int axis = 0; axis < 3; ++axis) {
+      worldAxes[static_cast<std::size_t>(axis)] =
+        glm::normalize(glm::mat3(rotationMatrix) * axisVector(axis));
+    }
+
+    // The selected bounds are drawn from the actual imported mesh bounds when available.
+    const glm::vec3 boundsMin = selected->mesh ? selected->mesh->boundsMin : glm::vec3(-1.0F);
+    const glm::vec3 boundsMax = selected->mesh ? selected->mesh->boundsMax : glm::vec3(1.0F);
     const glm::mat4 model = entityModelMatrix(*selected);
     std::array<ImVec2, 8> corners{};
     std::array<bool, 8> cornerVisible{};
     for (int corner = 0; corner < 8; ++corner) {
       const glm::vec3 local{
-        (corner & 1) ? 1.0F : -1.0F,
-        (corner & 2) ? 1.0F : -1.0F,
-        (corner & 4) ? 1.0F : -1.0F
+        (corner & 1) ? boundsMax.x : boundsMin.x,
+        (corner & 2) ? boundsMax.y : boundsMin.y,
+        (corner & 4) ? boundsMax.z : boundsMin.z
       };
       const glm::vec3 world = glm::vec3(model * glm::vec4(local, 1.0F));
       cornerVisible[static_cast<std::size_t>(corner)] =
@@ -730,11 +806,13 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
 
     for (int axisIndex = 0; axisIndex < 3; ++axisIndex) {
       auto& visual = axisVisuals[static_cast<std::size_t>(axisIndex)];
-      visual.worldAxis = axisVector(axisIndex);
+      visual.worldAxis = worldAxes[static_cast<std::size_t>(axisIndex)];
+
       if (gizmoMode_ == GizmoMode::Rotate) {
-        glm::vec3 basisA = axisIndex == 0 ? glm::vec3(0,1,0) : glm::vec3(1,0,0);
-        glm::vec3 basisB = glm::normalize(glm::cross(visual.worldAxis, basisA));
-        basisA = glm::normalize(glm::cross(basisB, visual.worldAxis));
+        glm::vec3 reference = std::abs(visual.worldAxis.y) < 0.85F
+          ? glm::vec3(0.0F, 1.0F, 0.0F) : glm::vec3(1.0F, 0.0F, 0.0F);
+        const glm::vec3 basisA = glm::normalize(glm::cross(visual.worldAxis, reference));
+        const glm::vec3 basisB = glm::normalize(glm::cross(visual.worldAxis, basisA));
         auto& ring = rotationRings[static_cast<std::size_t>(axisIndex)];
         ring.reserve(65);
         for (int step = 0; step <= 64; ++step) {
@@ -747,15 +825,14 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
           }
         }
         for (std::size_t point = 1; point < ring.size(); ++point) {
-          drawList->AddLine(ring[point - 1], ring[point],
-                            axisColor(axisIndex, false), 2.5F);
+          drawList->AddLine(ring[point - 1], ring[point], axisColor(axisIndex, false), 2.5F);
         }
       } else {
         const glm::vec3 endpoint = selected->transform.position +
                                   visual.worldAxis * gizmoWorldLength;
         if (projectToScreen(viewProjection, endpoint, viewportPosition, viewportSize, visual.end)) {
-          const ImVec2 start = gizmoCenter;
-          const ImVec2 difference{visual.end.x - start.x, visual.end.y - start.y};
+          const ImVec2 startPoint = gizmoCenter;
+          const ImVec2 difference{visual.end.x - startPoint.x, visual.end.y - startPoint.y};
           visual.pixelLength = std::sqrt(difference.x * difference.x +
                                          difference.y * difference.y);
           if (visual.pixelLength > 1.0F) {
@@ -764,7 +841,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
               difference.y / visual.pixelLength
             };
           }
-          drawList->AddLine(start, visual.end, axisColor(axisIndex, false), 3.5F);
+          drawList->AddLine(startPoint, visual.end, axisColor(axisIndex, false), 3.5F);
           const ImVec2 perpendicular{-visual.screenDirection.y, visual.screenDirection.x};
           if (gizmoMode_ == GizmoMode::Translate) {
             const ImVec2 base{visual.end.x - visual.screenDirection.x * 12.0F,
@@ -775,14 +852,56 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
                                base.y - perpendicular.y * 5.5F};
             drawList->AddTriangleFilled(visual.end, wingA, wingB, axisColor(axisIndex, false));
           } else {
-            drawList->AddRectFilled(
-              {visual.end.x - 5.0F, visual.end.y - 5.0F},
-              {visual.end.x + 5.0F, visual.end.y + 5.0F},
-              axisColor(axisIndex, false), 2.0F);
+            drawList->AddRectFilled({visual.end.x - 5.0F, visual.end.y - 5.0F},
+                                    {visual.end.x + 5.0F, visual.end.y + 5.0F},
+                                    axisColor(axisIndex, false), 2.0F);
           }
           const char* label = axisIndex == 0 ? "X" : axisIndex == 1 ? "Y" : "Z";
           drawList->AddText({visual.end.x + 6.0F, visual.end.y - 8.0F},
                             axisColor(axisIndex, false), label);
+        }
+      }
+    }
+
+    // Translate and scale tools expose small plane handles between each axis pair.
+    if (gizmoMode_ != GizmoMode::Rotate) {
+      constexpr std::array<std::array<int, 2>, 3> planeAxes{{
+        {{0, 1}}, {{0, 2}}, {{1, 2}}
+      }};
+      constexpr std::array<GizmoPlane, 3> planeIds{
+        GizmoPlane::XY, GizmoPlane::XZ, GizmoPlane::YZ
+      };
+      constexpr std::array<ImU32, 3> planeColors{
+        IM_COL32(220, 180, 105, 115),
+        IM_COL32(120, 190, 235, 115),
+        IM_COL32(180, 145, 235, 115)
+      };
+
+      for (std::size_t index = 0; index < planeVisuals.size(); ++index) {
+        auto& visual = planeVisuals[index];
+        visual.plane = planeIds[index];
+        visual.axisA = planeAxes[index][0];
+        visual.axisB = planeAxes[index][1];
+        const glm::vec3 axisA = worldAxes[static_cast<std::size_t>(visual.axisA)];
+        const glm::vec3 axisB = worldAxes[static_cast<std::size_t>(visual.axisB)];
+        const float inner = gizmoWorldLength * 0.23F;
+        const float outer = gizmoWorldLength * 0.42F;
+        const std::array<glm::vec3, 4> points{{
+          selected->transform.position + axisA * inner + axisB * inner,
+          selected->transform.position + axisA * outer + axisB * inner,
+          selected->transform.position + axisA * outer + axisB * outer,
+          selected->transform.position + axisA * inner + axisB * outer
+        }};
+        bool allProjected = true;
+        for (std::size_t point = 0; point < points.size(); ++point) {
+          allProjected = allProjected && projectToScreen(
+            viewProjection, points[point], viewportPosition, viewportSize, visual.points[point]);
+        }
+        visual.visible = allProjected;
+        if (allProjected) {
+          drawList->AddConvexPolyFilled(visual.points.data(), 4, planeColors[index]);
+          drawList->AddPolyline(visual.points.data(), 4, planeColors[index] | IM_COL32(255,255,255,170),
+                                ImDrawFlags_Closed, 1.5F);
         }
       }
     }
@@ -792,15 +911,27 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   if (viewportHovered_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
       !ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive()) {
     GizmoAxis hitAxis = GizmoAxis::None;
+    GizmoPlane hitPlane = GizmoPlane::None;
+    int hitPlaneAxisA = 0;
+    int hitPlaneAxisB = 1;
     float nearestAxisDistance = 10.0F;
     float hitT = 0.0F;
 
     if (hasGizmo && gizmoMode_ != GizmoMode::Rotate) {
+      // Plane handles are tested first so their near-origin area wins over the axis stems.
+      for (const auto& plane : planeVisuals) {
+        if (plane.visible && pointInQuad(mouse, plane.points)) {
+          hitPlane = plane.plane;
+          hitPlaneAxisA = plane.axisA;
+          hitPlaneAxisB = plane.axisB;
+          break;
+        }
+      }
       for (int axisIndex = 0; axisIndex < 3; ++axisIndex) {
         const auto& visual = axisVisuals[static_cast<std::size_t>(axisIndex)];
         if (visual.pixelLength <= 1.0F) continue;
         const float distance = distanceToSegment(mouse, gizmoCenter, visual.end, &hitT);
-        if (distance < nearestAxisDistance && hitT > 0.10F) {
+        if (distance < nearestAxisDistance && hitT > 0.10F && hitPlane == GizmoPlane::None) {
           nearestAxisDistance = distance;
           hitAxis = axisIndex == 0 ? GizmoAxis::X :
                     axisIndex == 1 ? GizmoAxis::Y : GizmoAxis::Z;
@@ -820,23 +951,48 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
       }
     }
 
-    if (hitAxis != GizmoAxis::None && selected) {
+    if ((hitAxis != GizmoAxis::None || hitPlane != GizmoPlane::None) && selected) {
       gizmoDragAxis_ = hitAxis;
+      gizmoDragPlane_ = hitPlane;
       gizmoDragging_ = true;
       gizmoStartEntityId_ = selected->id;
+      gizmoBeforeSnapshot_ = scene.snapshot();
       gizmoStartMouse_ = {mouse.x, mouse.y};
       gizmoStartPosition_ = selected->transform.position;
       gizmoStartRotation_ = selected->transform.rotation;
       gizmoStartScale_ = selected->transform.scale;
-      const int axisIndex = hitAxis == GizmoAxis::X ? 0 : hitAxis == GizmoAxis::Y ? 1 : 2;
-      gizmoWorldAxis_ = axisVector(axisIndex);
-      if (gizmoMode_ != GizmoMode::Rotate) {
-        const auto& visual = axisVisuals[static_cast<std::size_t>(axisIndex)];
-        gizmoScreenAxis_ = visual.screenDirection;
-        gizmoScreenLength_ = visual.pixelLength;
+
+      const glm::mat4 rotationMatrix = transformSpace_ == TransformSpace::Local
+        ? entityRotationMatrix(*selected) : glm::mat4(1.0F);
+      const std::array<glm::vec3, 3> worldAxes{{
+        glm::normalize(glm::mat3(rotationMatrix) * axisVector(0)),
+        glm::normalize(glm::mat3(rotationMatrix) * axisVector(1)),
+        glm::normalize(glm::mat3(rotationMatrix) * axisVector(2))
+      }};
+
+      if (hitPlane != GizmoPlane::None) {
+        gizmoPlaneAxisA_ = hitPlaneAxisA;
+        gizmoPlaneAxisB_ = hitPlaneAxisB;
+        gizmoWorldAxis_ = worldAxes[static_cast<std::size_t>(hitPlaneAxisA)];
+        gizmoWorldAxisB_ = worldAxes[static_cast<std::size_t>(hitPlaneAxisB)];
+        gizmoPlaneNormal_ = glm::normalize(glm::cross(gizmoWorldAxis_, gizmoWorldAxisB_));
+        if (!intersectMouseRayPlane(camera, viewportAspect_, mouse, viewportPosition,
+                                    viewportSize, selected->transform.position,
+                                    gizmoPlaneNormal_, gizmoStartPlaneHit_)) {
+          gizmoDragging_ = false;
+          gizmoDragPlane_ = GizmoPlane::None;
+        }
       } else {
-        const glm::vec2 offset{mouse.x - gizmoCenter.x, mouse.y - gizmoCenter.y};
-        gizmoStartAngle_ = std::atan2(offset.y, offset.x);
+        const int axisIndex = hitAxis == GizmoAxis::X ? 0 : hitAxis == GizmoAxis::Y ? 1 : 2;
+        gizmoWorldAxis_ = worldAxes[static_cast<std::size_t>(axisIndex)];
+        if (gizmoMode_ != GizmoMode::Rotate) {
+          const auto& visual = axisVisuals[static_cast<std::size_t>(axisIndex)];
+          gizmoScreenAxis_ = visual.screenDirection;
+          gizmoScreenLength_ = visual.pixelLength;
+        } else {
+          const glm::vec2 offset{mouse.x - gizmoCenter.x, mouse.y - gizmoCenter.y};
+          gizmoStartAngle_ = std::atan2(offset.y, offset.x);
+        }
       }
     } else {
       selectedEntity_ = pickEntity(scene, camera, viewportAspect_, mouse,
@@ -844,14 +1000,18 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
       selectionInitialized_ = true;
       gizmoDragging_ = false;
       gizmoDragAxis_ = GizmoAxis::None;
+      gizmoDragPlane_ = GizmoPlane::None;
     }
   }
 
   if (hasGizmo) {
     const char* modeLabel = gizmoMode_ == GizmoMode::Translate ? "MOVE" :
                             gizmoMode_ == GizmoMode::Rotate ? "ROTATE" : "SCALE";
+    const char* spaceLabelText = transformSpace_ == TransformSpace::World ? "WORLD SPACE" : "LOCAL SPACE";
     drawList->AddText({viewportPosition.x + 12.0F, viewportPosition.y + 68.0F},
                       IM_COL32(195, 185, 220, 210), modeLabel);
+    drawList->AddText({viewportPosition.x + 92.0F, viewportPosition.y + 68.0F},
+                      IM_COL32(165, 155, 195, 205), spaceLabelText);
   } else {
     drawList->AddText({viewportPosition.x + 12.0F, viewportPosition.y + 68.0F},
                       IM_COL32(170, 175, 190, 190), "Click a mesh to select it");
@@ -865,7 +1025,6 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   ImGui::End();
   ImGui::PopStyleColor();
 }
-
 void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float width, float height) {
   static const char* tabs[]{"TEXTURES", "MODELS", "SCRIPTS", "PRESETS"};
   static const char* folders[]{"Textures", "Models", "Scripts", "Presets"};
