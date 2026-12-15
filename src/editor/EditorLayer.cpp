@@ -1189,7 +1189,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
 
   drawList->AddText({viewportPosition.x + 12.0F, viewportPosition.y + viewportSize.y - 25.0F},
                     IM_COL32(195, 185, 220, 215),
-                    "LMB SELECT / DRAG | CTRL+Z UNDO | CTRL+Y REDO | RMB FLY | MMB ORBIT | WHEEL ZOOM");
+                    "WASD FLY | E/Q UP-DOWN | RMB LOOK | MMB ORBIT | SHIFT+MMB PAN | SHIFT BOOST | CTRL PRECISE | F FOCUS | WHEEL ZOOM");
 
   drawList->PopClipRect();
   ImGui::End();
