@@ -33,7 +33,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(glfw)
 
 set(RAGE_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
-file(MAKE_DIRECTORY "${RAGE_SHADER_OUTPUT_DIR}")
+file(MAKE_DIRECTORY "${RAGE_SHADER_OUTPUT_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(RAGE_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/basic.vert.spv")
 set(RAGE_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/basic.frag.spv")
 
@@ -72,7 +72,6 @@ target_include_directories(rage_core
   PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
 target_link_libraries(rage_core PUBLIC Vulkan::Vulkan glfw)
-target_compile_definitions(rage_core PUBLIC GLFW_INCLUDE_NONE)
 
 if(MSVC)
   target_compile_options(rage_core PRIVATE /W4 /permissive-)
