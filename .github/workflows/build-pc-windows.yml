@@ -33,8 +33,11 @@ jobs:
       - name: Configure x64 Release
         run: cmake --preset windows-x64-release
 
-      - name: Build RAGE Editor
+      - name: Build RAGE Editor and scene tests
         run: cmake --build --preset build-release --parallel
+
+      - name: Run scene hierarchy/component tests
+        run: ctest --test-dir out/build/windows-x64-release -C Release --output-on-failure
 
       - name: Upload RAGE PC build
         uses: actions/upload-artifact@v4
