@@ -70,19 +70,6 @@ void setTheme() {
   colors[ImGuiCol_CheckMark] = {0.70F, 0.58F, 1.0F, 1.0F};
 }
 
-glm::mat4 entityRotationMatrix(const Entity& entity) {
-  glm::mat4 rotation{1.0F};
-  rotation = glm::rotate(rotation, glm::radians(entity.transform.rotation.x), {1.0F, 0.0F, 0.0F});
-  rotation = glm::rotate(rotation, glm::radians(entity.transform.rotation.y), {0.0F, 1.0F, 0.0F});
-  rotation = glm::rotate(rotation, glm::radians(entity.transform.rotation.z), {0.0F, 0.0F, 1.0F});
-  return rotation;
-}
-
-glm::mat4 entityModelMatrix(const Entity& entity) {
-  glm::mat4 model = glm::translate(glm::mat4(1.0F), entity.transform.position);
-  model *= entityRotationMatrix(entity);
-  return glm::scale(model, entity.transform.scale);
-}
 
 glm::vec3 axisVector(int index) {
   if (index == 0) return {1.0F, 0.0F, 0.0F};
@@ -1070,10 +1057,10 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
         const float inner = gizmoWorldLength * 0.23F;
         const float outer = gizmoWorldLength * 0.42F;
         const std::array<glm::vec3, 4> points{{
-          selected->transform.position + axisA * inner + axisB * inner,
-          selected->transform.position + axisA * outer + axisB * inner,
-          selected->transform.position + axisA * outer + axisB * outer,
-          selected->transform.position + axisA * inner + axisB * outer
+          gizmoWorldPosition + axisA * inner + axisB * inner,
+          gizmoWorldPosition + axisA * outer + axisB * inner,
+          gizmoWorldPosition + axisA * outer + axisB * outer,
+          gizmoWorldPosition + axisA * inner + axisB * outer
         }};
         bool allProjected = true;
         for (std::size_t point = 0; point < points.size(); ++point) {
@@ -1160,7 +1147,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
         gizmoWorldAxisB_ = worldAxes[static_cast<std::size_t>(hitPlaneAxisB)];
         gizmoPlaneNormal_ = glm::normalize(glm::cross(gizmoWorldAxis_, gizmoWorldAxisB_));
         if (!intersectMouseRayPlane(camera, viewportAspect_, mouse, viewportPosition,
-                                    viewportSize, selected->transform.position,
+                                    viewportSize, gizmoWorldPosition,
                                     gizmoPlaneNormal_, gizmoStartPlaneHit_)) {
           gizmoDragging_ = false;
           gizmoDragPlane_ = GizmoPlane::None;
