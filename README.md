@@ -7,10 +7,10 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Native Windows 10/11 x64 application using C++20, CMake, GLFW and Vulkan 1.2+.
 - Dear ImGui editor with a dark purple theme.
 - Workspace tabs for Objects, Scripts, Scene, Lights, UI, Effects, Audio and Config.
-- Entity component model: Transform, optional Mesh Renderer, Camera and Directional Light components.
+- Entity component model: Transform, optional Mesh Renderer, PBR-ready Material, Camera and Directional Light components.
 - Drag-and-drop parent/child hierarchy with cycle prevention and world-transform preservation on reparent.
 - Recursive world transforms for rendering, selection outlines, picking and camera focus.
-- Inspector controls for entity identity, local transform, visibility and component properties.
+- Inspector controls for entity identity, local transform, visibility and component properties, including base color, metallic, roughness, AO, emissive and texture references.
 - Content Browser categories for Textures, Models, Scripts and Presets.
 - Versioned .ragescene scene save/load.
 - Free-fly, orbit, pan, focus and wheel-zoom camera navigation.
@@ -69,7 +69,7 @@ Keep the generated shaders folder beside RAGEEditor.exe.
 
 ## Honest implementation status
 
-The grid and axes are real generated 3D geometry and the scene draw is clipped to the viewport. The initial component model and parent/child transforms are implemented, including drag-and-drop parenting and world-transform preservation. The OBJ importer is implemented; FBX, glTF, MTL/material extraction and texture assignment are not. PBR, shadow maps, reflections, sky, weather and volumetric clouds remain future renderer work. Scripts, UI, Effects, Audio and Config tabs are organizational placeholders.
+The grid and axes are real generated 3D geometry and the scene draw is clipped to the viewport. The initial component model and parent/child transforms are implemented, including drag-and-drop parenting and world-transform preservation. A PBR-ready Material component stores metallic/roughness, base color, AO, emissive and texture references, but the current shader does not yet render these parameters. The OBJ importer is implemented; FBX, glTF, MTL/material extraction and texture loading are not. PBR shading, shadow maps, reflections, sky, weather and volumetric clouds remain future renderer work. Scripts, UI, Effects, Audio and Config tabs are organizational placeholders.
 
 The mobile Phase 4.2 graphics archive is a reference for porting the atmosphere/cloud subsystem. It is not the complete old mobile editor and its Android/OpenGL ES runtime is not reused as the PC renderer.
 
