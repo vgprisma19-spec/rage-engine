@@ -76,7 +76,9 @@ void EditorLayer::renderHierarchy(Scene& scene,float w,float h){
 void EditorLayer::renderInspector(Scene& scene,float w,float h,float x){
  ImGui::SetNextWindowPos({x,44});ImGui::SetNextWindowSize({w,h});ImGui::Begin("Inspector",nullptr,Panel);
  Entity* e=scene.findEntity(selectedEntity_);if(!e){ImGui::TextDisabled("Select an object in the hierarchy.");ImGui::End();return;}
- std::array<char,128> name{};std::strncpy(name.data(),e->name.c_str(),name.size()-1);
+ std::array<char,128> name{};
+ const auto nameLength=(std::min)(e->name.size(),name.size()-1);
+ std::memcpy(name.data(),e->name.data(),nameLength);
  if(ImGui::InputText("Name",name.data(),name.size()))e->name=name.data();
  ImGui::TextDisabled("ID %llu",static_cast<unsigned long long>(e->id));ImGui::TextDisabled("TYPE %s",kindLabel(e->kind));
  ImGui::Separator();ImGui::TextUnformatted("Transform");

@@ -79,9 +79,9 @@ bool Scene::load(const std::filesystem::path& path,std::string* error) {
    if(e.id==0) throw std::runtime_error("Entity ID cannot be zero.");
    e.name=item.value("name",std::string("Entity")); e.kind=parseKind(item.at("kind"));
    e.visible=item.value("visible",true); const auto& t=item.at("transform");
-   e.transform.position=fromJson(t.value("position",Json{}),{0.0F});
-   e.transform.rotation=fromJson(t.value("rotation",Json{}),{0.0F});
-   e.transform.scale=fromJson(t.value("scale",Json{}),{1.0F});
+   e.transform.position=fromJson(t.value("position",Json{}),glm::vec3(0.0F));
+   e.transform.rotation=fromJson(t.value("rotation",Json{}),glm::vec3(0.0F));
+   e.transform.scale=fromJson(t.value("scale",Json{}),glm::vec3(1.0F));
    maxId=std::max(maxId,e.id); loaded.push_back(std::move(e));
   }
   std::sort(loaded.begin(),loaded.end(),[](const Entity& a,const Entity& b){return a.id<b.id;});
