@@ -45,6 +45,20 @@ struct MeshRendererComponent {
   bool receiveShadows{true};
 };
 
+struct MaterialComponent {
+  glm::vec4 baseColor{0.78F, 0.80F, 0.86F, 1.0F};
+  float metallic{0.0F};
+  float roughness{0.75F};
+  float ambientOcclusion{1.0F};
+  glm::vec3 emissiveColor{0.0F};
+  float emissiveStrength{0.0F};
+  std::string baseColorTexture;
+  std::string normalTexture;
+  std::string metallicRoughnessTexture;
+  std::string occlusionTexture;
+  std::string emissiveTexture;
+};
+
 struct CameraComponent {
   float fieldOfView{60.0F};
   float nearClip{0.1F};
@@ -67,6 +81,7 @@ struct Entity {
   std::uint64_t parentId{0};
   bool visible{true};
   std::optional<MeshRendererComponent> meshRenderer;
+  std::optional<MaterialComponent> material;
   std::optional<CameraComponent> camera;
   std::optional<DirectionalLightComponent> directionalLight;
 };
