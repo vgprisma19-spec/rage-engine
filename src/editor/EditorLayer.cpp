@@ -90,6 +90,15 @@ glm::vec3 axisVector(int index) {
   return {0.0F, 0.0F, 1.0F};
 }
 
+glm::vec3 worldDeltaToParentLocal(const Scene& scene, const Entity& entity,
+                                  const glm::vec3& worldDelta) {
+  if (entity.parentId == 0) return worldDelta;
+  const glm::mat3 parentBasis(scene.worldMatrix(entity.parentId));
+  const float determinant = glm::determinant(parentBasis);
+  if (std::abs(determinant) < 0.000001F) return worldDelta;
+  return glm::inverse(parentBasis) * worldDelta;
+}
+
 ImU32 axisColor(int index, bool highlighted) {
   if (highlighted) return IM_COL32(255, 235, 130, 255);
   if (index == 0) return IM_COL32(240, 75, 70, 255);
@@ -861,7 +870,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
     } else if (gizmoDragPlane_ != GizmoPlane::None) {
       glm::vec3 currentHit{0.0F};
       if (intersectMouseRayPlane(camera, viewportAspect_, mouse, viewportPosition,
-                                 viewportSize, gizmoStartPosition_, gizmoPlaneNormal_,
+                                 viewportSize, gizmoStartWorldPosition_, gizmoPlaneNormal_,
                                  currentHit)) {
         const glm::vec3 movement = currentHit - gizmoStartPlaneHit_;
         float deltaA = glm::dot(movement, gizmoWorldAxis_);
@@ -872,7 +881,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
             deltaB = std::round(deltaB / moveSnapStep_) * moveSnapStep_;
           }
           selected->transform.position =
-            gizmoStartPosition_ + gizmoWorldAxis_ * deltaA + gizmoWorldAxisB_ * deltaB;
+            gizmoStartPosition_ + worldDeltaToParentLocal(scene, *selected, gizmoWorldAxis_ * deltaA + gizmoWorldAxisB_ * deltaB);
         } else {
           float scaleA = deltaA * 0.75F;
           float scaleB = deltaB * 0.75F;
@@ -894,7 +903,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
 
       if (gizmoMode_ == GizmoMode::Translate) {
         if (snapEnabled_) worldDelta = std::round(worldDelta / moveSnapStep_) * moveSnapStep_;
-        selected->transform.position = gizmoStartPosition_ + gizmoWorldAxis_ * worldDelta;
+        selected->transform.position = gizmoStartPosition_ + worldDeltaToParentLocal(scene, *selected, gizmoWorldAxis_ * worldDelta);
       } else {
         float scaleDelta = worldDelta * 0.75F;
         if (snapEnabled_) scaleDelta = std::round(scaleDelta / scaleSnapStep_) * scaleSnapStep_;
@@ -930,28 +939,28 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   };
   std::array<PlaneVisual, 3> planeVisuals{};
   float gizmoWorldLength = 1.0F;
+  const glm::vec3 gizmoWorldPosition = selected ? scene.worldPosition(selected->id) : glm::vec3(0.0F);
   const bool hasGizmo = selected && selected->meshRenderer && selected->visible &&
-    projectToScreen(viewProjection, selected->transform.position,
+    projectToScreen(viewProjection, gizmoWorldPosition,
                     viewportPosition, viewportSize, gizmoCenter);
 
   if (hasGizmo) {
-    const float cameraDistance = glm::length(camera.position() - selected->transform.position);
+    const float cameraDistance = glm::length(camera.position() - gizmoWorldPosition);
     gizmoWorldLength = std::clamp(cameraDistance * 0.16F, 0.65F, 8.0F);
     gizmoWorldLength_ = gizmoWorldLength;
     gizmoCenterScreen_ = {gizmoCenter.x, gizmoCenter.y};
 
-    const glm::mat4 rotationMatrix = transformSpace_ == TransformSpace::Local
-      ? entityRotationMatrix(*selected) : glm::mat4(1.0F);
+    const glm::mat3 worldBasis(scene.worldMatrix(selected->id));
     std::array<glm::vec3, 3> worldAxes{};
     for (int axis = 0; axis < 3; ++axis) {
-      worldAxes[static_cast<std::size_t>(axis)] =
-        glm::normalize(glm::mat3(rotationMatrix) * axisVector(axis));
+      worldAxes[static_cast<std::size_t>(axis)] = transformSpace_ == TransformSpace::Local
+        ? glm::normalize(worldBasis[axis]) : axisVector(axis);
     }
 
     // The selected bounds are drawn from the actual imported mesh bounds when available.
     const glm::vec3 boundsMin = selected->meshRenderer && selected->meshRenderer->geometry ? selected->meshRenderer->geometry->boundsMin : glm::vec3(-1.0F);
     const glm::vec3 boundsMax = selected->meshRenderer && selected->meshRenderer->geometry ? selected->meshRenderer->geometry->boundsMax : glm::vec3(1.0F);
-    const glm::mat4 model = entityModelMatrix(*selected);
+    const glm::mat4 model = scene.worldMatrix(selected->id);
     std::array<ImVec2, 8> corners{};
     std::array<bool, 8> cornerVisible{};
     for (int corner = 0; corner < 8; ++corner) {
@@ -991,7 +1000,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
         ring.reserve(65);
         for (int step = 0; step <= 64; ++step) {
           const float angle = (static_cast<float>(step) / 64.0F) * 2.0F * kPi;
-          const glm::vec3 world = selected->transform.position +
+          const glm::vec3 world = gizmoWorldPosition +
             (basisA * std::cos(angle) + basisB * std::sin(angle)) * (gizmoWorldLength * 0.88F);
           ImVec2 projected{};
           if (projectToScreen(viewProjection, world, viewportPosition, viewportSize, projected)) {
@@ -1002,7 +1011,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
           drawList->AddLine(ring[point - 1], ring[point], axisColor(axisIndex, false), 2.5F);
         }
       } else {
-        const glm::vec3 endpoint = selected->transform.position +
+        const glm::vec3 endpoint = gizmoWorldPosition +
                                   visual.worldAxis * gizmoWorldLength;
         if (projectToScreen(viewProjection, endpoint, viewportPosition, viewportSize, visual.end)) {
           const ImVec2 startPoint = gizmoCenter;
@@ -1133,15 +1142,15 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
       gizmoBeforeSnapshot_ = scene.snapshot();
       gizmoStartMouse_ = {mouse.x, mouse.y};
       gizmoStartPosition_ = selected->transform.position;
+      gizmoStartWorldPosition_ = scene.worldPosition(selected->id);
       gizmoStartRotation_ = selected->transform.rotation;
       gizmoStartScale_ = selected->transform.scale;
 
-      const glm::mat4 rotationMatrix = transformSpace_ == TransformSpace::Local
-        ? entityRotationMatrix(*selected) : glm::mat4(1.0F);
+      const glm::mat3 worldBasis(scene.worldMatrix(selected->id));
       const std::array<glm::vec3, 3> worldAxes{{
-        glm::normalize(glm::mat3(rotationMatrix) * axisVector(0)),
-        glm::normalize(glm::mat3(rotationMatrix) * axisVector(1)),
-        glm::normalize(glm::mat3(rotationMatrix) * axisVector(2))
+        transformSpace_ == TransformSpace::Local ? glm::normalize(worldBasis[0]) : axisVector(0),
+        transformSpace_ == TransformSpace::Local ? glm::normalize(worldBasis[1]) : axisVector(1),
+        transformSpace_ == TransformSpace::Local ? glm::normalize(worldBasis[2]) : axisVector(2)
       }};
 
       if (hitPlane != GizmoPlane::None) {
