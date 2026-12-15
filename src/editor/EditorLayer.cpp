@@ -291,7 +291,7 @@ std::optional<std::filesystem::path> chooseObjFile() {
   dialog.lpstrFile = filename.data();
   dialog.nMaxFile = static_cast<DWORD>(filename.size());
   dialog.lpstrTitle = L"Import a 3D model into RAGE";
-  dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+  dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
   if (!GetOpenFileNameW(&dialog)) return std::nullopt;
   return std::filesystem::path(filename.data());
 }
@@ -900,7 +900,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
         visual.visible = allProjected;
         if (allProjected) {
           drawList->AddConvexPolyFilled(visual.points.data(), 4, planeColors[index]);
-          drawList->AddPolyline(visual.points.data(), 4, planeColors[index] | IM_COL32(255,255,255,170),
+          drawList->AddPolyline(visual.points.data(), 4, IM_COL32(238, 228, 255, 190),
                                 ImDrawFlags_Closed, 1.5F);
         }
       }
