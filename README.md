@@ -1,15 +1,18 @@
-# RAGE Engine — PC Edition
+# RAGE Engine — PC Edition 0.2
 
 New direction: native Windows 10/11 x64 desktop engine, prioritizing high visual fidelity with practical performance.
 
 This branch starts the PC architecture as a clean C++20/Vulkan foundation. The previous Android/Kotlin project remains in the main branch as a historical reference while the desktop port is developed here. Android code is not part of the PC build.
 
-## Current milestone — PC 0.1 Foundation
+## Current milestone — PC 0.2 Vulkan Renderer
 
 - C++20 and CMake project structure.
 - GLFW desktop window using a no-API surface.
 - Vulkan 1.2 instance, Windows presentation surface, GPU selection, and logical-device initialization.
-- Swapchain rendering, frame graph, editor UI, and scene viewport are not complete yet.
+- Swapchain, image views, render pass, graphics pipeline, framebuffers, command buffers, and frame synchronization.
+- Window resize/minimize recovery.
+- First shader-driven triangle draw, proving the graphics queue and presentation path.
+- Dockable editor UI, mesh rendering, depth buffer, frame graph, and 3D scene viewport are still upcoming.
 
 ## Requirements
 
@@ -42,12 +45,13 @@ Run from a Visual Studio 2022 Developer PowerShell:
 
 ## Graphics roadmap
 
-1. PC 0.1 Foundation: desktop window, Vulkan instance, surface, GPU selection.
-2. PC 0.2 Renderer: swapchain, frame synchronization, command buffers, resize handling, validation layers.
-3. PC 0.3 Editor: dockable workspace, hierarchy, inspector, asset browser, viewport.
-4. PC 0.4 Scene and PBR: transforms, mesh/material pipeline, glTF import, physically based shading.
-5. PC 0.5 Atmosphere port: port the existing Perlin-Worley volumes, Nubis-inspired cloud density, weather and thermodynamic fields from the Android reference to desktop GLSL/Vulkan.
-6. PC 0.6 High-end lighting: cascaded shadows, image-based lighting, volumetric lighting, temporal reconstruction, optional hardware ray tracing.
+1. PC 0.1 Foundation: desktop window, Vulkan instance, surface, and GPU selection.
+2. **PC 0.2 Renderer (current):** swapchain, synchronization, command buffers, resize handling, and first shader draw.
+3. PC 0.3 Renderer hardening: validation layers, depth buffer, frame graph, GPU timing, and robust device/swapchain recovery.
+4. PC 0.4 Editor: dockable workspace, hierarchy, inspector, asset browser, viewport.
+5. PC 0.5 Scene and PBR: transforms, mesh/material pipeline, glTF import, physically based shading.
+6. PC 0.6 Atmosphere port: port the existing Perlin-Worley volumes, Nubis-inspired cloud density, weather and thermodynamic fields from the Android reference to desktop GLSL/Vulkan.
+7. PC 0.7 High-end lighting: cascaded shadows, image-based lighting, volumetric lighting, temporal reconstruction, optional hardware ray tracing.
 
 ## Performance principles
 
