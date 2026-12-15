@@ -431,7 +431,7 @@ bool VulkanContext::createGeometryBuffers() {
     vkFreeMemory(device_, stagingMemory, nullptr);
 
     if (!copied) {
-      std::cerr << "Failed to upload " << label << " to device-local memory.\\n";
+      std::cerr << "Failed to upload " << label << " to device-local memory.\n";
       vkDestroyBuffer(device_, destination, nullptr);
       vkFreeMemory(device_, destinationMemory, nullptr);
       destination = VK_NULL_HANDLE;
@@ -441,15 +441,104 @@ bool VulkanContext::createGeometryBuffers() {
     return true;
   };
 
-  const VkDeviceSize vertexSize = sizeof(kCubeVertices);
-  if (!uploadBuffer(kCubeVertices.data(), vertexSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                    "cube vertex buffer", vertexBuffer_, vertexBufferMemory_)) return false;
+  std::vector<Vertex> vertices(kCubeVertices.begin(), kCubeVertices.end());
+  std::vector<std::uint16_t> indices(kCubeIndices.begin(), kCubeIndices.end());
 
-  const VkDeviceSize indexSize = sizeof(kCubeIndices);
-  if (!uploadBuffer(kCubeIndices.data(), indexSize, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                    "cube index buffer", indexBuffer_, indexBufferMemory_)) return false;
+  gridFirstIndex_ = static_cast<std::uint32_t>(indices.size());
+  gridVertexOffset_ = static_cast<std::uint32_t>(vertices.size());
 
+  const auto appendQuad = [&vertices, &indices, this](
+      const glm::vec3& a, const glm::vec3& b,
+      const glm::vec3& c, const glm::vec3& d,
+      const glm::vec3& color, const glm::vec3& normal) {
+    const auto localBase = static_cast<std::uint16_t>(vertices.size() - gridVertexOffset_);
+    vertices.push_back({a, color, normal});
+    vertices.push_back({b, color, normal});
+    vertices.push_back({c, color, normal});
+    vertices.push_back({d, color, normal});
+    indices.push_back(localBase);
+    indices.push_back(static_cast<std::uint16_t>(localBase + 1));
+    indices.push_back(static_cast<std::uint16_t>(localBase + 2));
+    indices.push_back(localBase);
+    indices.push_back(static_cast<std::uint16_t>(localBase + 2));
+    indices.push_back(static_cast<std::uint16_t>(localBase + 3));
+  };
+
+  constexpr float extent = 40.0F;
+  constexpr float gridY = -1.006F;
+  constexpr float fineWidth = 0.009F;
+  constexpr float majorWidth = 0.016F;
+  constexpr glm::vec3 up{0.0F, 1.0F, 0.0F};
+  constexpr glm::vec3 fineColor{0.105F, 0.125F, 0.165F};
+  constexpr glm::vec3 majorColor{0.19F, 0.21F, 0.27F};
+
+  for (int coordinate = -40; coordinate <= 40; ++coordinate) {
+    const bool major = (coordinate % 10) == 0;
+    const float halfWidth = major ? majorWidth : fineWidth;
+    const glm::vec3 color = major ? majorColor : fineColor;
+    const float value = static_cast<float>(coordinate);
+
+    // Lines parallel to world X.
+    appendQuad(
+      {-extent, gridY, value - halfWidth},
+      { extent, gridY, value - halfWidth},
+      { extent, gridY, value + halfWidth},
+      {-extent, gridY, value + halfWidth},
+      color, up);
+
+    // Lines parallel to world Z.
+    appendQuad(
+      {value - halfWidth, gridY, -extent},
+      {value + halfWidth, gridY, -extent},
+      {value + halfWidth, gridY,  extent},
+      {value - halfWidth, gridY,  extent},
+      color, up);
+  }
+
+  // World axes use the familiar editor colors: X red, Y green, Z blue.
+  constexpr float axisY = -1.001F;
+  constexpr float axisWidth = 0.035F;
+  constexpr glm::vec3 xColor{0.92F, 0.19F, 0.16F};
+  constexpr glm::vec3 yColor{0.22F, 0.88F, 0.34F};
+  constexpr glm::vec3 zColor{0.20F, 0.43F, 0.96F};
+
+  appendQuad(
+    {-extent, axisY, -axisWidth}, {extent, axisY, -axisWidth},
+    {extent, axisY, axisWidth}, {-extent, axisY, axisWidth},
+    xColor, up);
+  appendQuad(
+    {-axisWidth, axisY, -extent}, {axisWidth, axisY, -extent},
+    {axisWidth, axisY, extent}, {-axisWidth, axisY, extent},
+    zColor, up);
+
+  // The vertical Y axis is built from two thin crossed quads so it stays visible
+  // from the common editor camera angles.
+  appendQuad(
+    {-axisWidth, axisY, -axisWidth}, {axisWidth, axisY, -axisWidth},
+    {axisWidth, 5.0F, -axisWidth}, {-axisWidth, 5.0F, -axisWidth},
+    yColor, {0.0F, 0.0F, 1.0F});
+  appendQuad(
+    {-axisWidth, axisY, -axisWidth}, {-axisWidth, axisY, axisWidth},
+    {-axisWidth, 5.0F, axisWidth}, {-axisWidth, 5.0F, -axisWidth},
+    yColor, {1.0F, 0.0F, 0.0F});
+
+  gridIndexCount_ = static_cast<std::uint32_t>(indices.size()) - gridFirstIndex_;
   indexCount_ = static_cast<std::uint32_t>(kCubeIndices.size());
+
+  const VkDeviceSize vertexSize =
+    static_cast<VkDeviceSize>(vertices.size() * sizeof(Vertex));
+  if (!uploadBuffer(vertices.data(), vertexSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                    "scene and editor grid vertex buffer", vertexBuffer_, vertexBufferMemory_)) {
+    return false;
+  }
+
+  const VkDeviceSize indexSize =
+    static_cast<VkDeviceSize>(indices.size() * sizeof(std::uint16_t));
+  if (!uploadBuffer(indices.data(), indexSize, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                    "scene and editor grid index buffer", indexBuffer_, indexBufferMemory_)) {
+    return false;
+  }
+
   return true;
 }
 
