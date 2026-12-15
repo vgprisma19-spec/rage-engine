@@ -328,21 +328,20 @@ void EditorLayer::render(Scene& scene, const Camera& camera) {
   const ImGuiIO& io = ImGui::GetIO();
   const ImVec2 display = io.DisplaySize;
 
-  // Transform editing shortcuts are disabled while a text field owns keyboard input.
-  if (!io.WantCaptureKeyboard && io.KeyCtrl) {
+  if (!io.WantCaptureKeyboard && !io.WantTextInput && io.KeyCtrl) {
     const bool undoPressed = ImGui::IsKeyPressed(ImGuiKey_Z, false) && !io.KeyShift;
     const bool redoPressed = ImGui::IsKeyPressed(ImGuiKey_Y, false) ||
                              (ImGui::IsKeyPressed(ImGuiKey_Z, false) && io.KeyShift);
     if (undoPressed && !undoHistory_.empty()) {
-      const TransformCommand command = undoHistory_.back();
+      EditorCommand command = std::move(undoHistory_.back());
       undoHistory_.pop_back();
-      applyTransformCommand(scene, command, false);
-      redoHistory_.push_back(command);
+      applySceneSnapshot(scene, command.before);
+      redoHistory_.push_back(std::move(command));
     } else if (redoPressed && !redoHistory_.empty()) {
-      const TransformCommand command = redoHistory_.back();
+      EditorCommand command = std::move(redoHistory_.back());
       redoHistory_.pop_back();
-      applyTransformCommand(scene, command, true);
-      undoHistory_.push_back(command);
+      applySceneSnapshot(scene, command.after);
+      undoHistory_.push_back(std::move(command));
     }
   }
 
@@ -378,7 +377,7 @@ void EditorLayer::render(Scene& scene, const Camera& camera) {
   renderHierarchy(scene, left, viewportHeight);
   renderInspector(scene, right, viewportHeight, display.x - right);
   renderViewport(scene, camera, left, top, viewportWidth, viewportHeight);
-  renderContentBrowser(left, display.y - bottom, viewportWidth, bottom);
+  renderContentBrowser(scene, left, display.y - bottom, viewportWidth, bottom);
   ImGui::Render();
 }
 
@@ -415,14 +414,18 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
   if (ImGui::BeginTabBar("RAGE Workspace Tabs")) {
     if (ImGui::BeginTabItem("OBJECTS")) {
       if (ImGui::Button("+ Cube", {width * 0.46F, 28.0F})) {
+        const SceneSnapshot before = scene.snapshot();
         auto& entity = scene.createEntity("Cube", EntityKind::Mesh);
         selectedEntity_ = entity.id;
+        recordCommand(scene, before, "Create cube");
         statusMessage_ = "Cube created";
       }
       ImGui::SameLine();
       if (ImGui::Button("+ Empty", {width * 0.46F, 28.0F})) {
+        const SceneSnapshot before = scene.snapshot();
         auto& entity = scene.createEntity("Empty", EntityKind::Empty);
         selectedEntity_ = entity.id;
+        recordCommand(scene, before, "Create empty");
         statusMessage_ = "Empty created";
       }
 
@@ -444,10 +447,13 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
       ImGui::EndChild();
 
       if (ImGui::Button("Delete Selected", {-1.0F, 27.0F})) {
+        const SceneSnapshot before = scene.snapshot();
         if (scene.destroyEntity(selectedEntity_)) {
           selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
           gizmoDragging_ = false;
           gizmoDragAxis_ = GizmoAxis::None;
+          gizmoDragPlane_ = GizmoPlane::None;
+          recordCommand(scene, before, "Delete object");
           statusMessage_ = "Object deleted";
         }
       }
@@ -468,8 +474,10 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
     if (ImGui::BeginTabItem("LIGHTS")) {
       ImGui::TextDisabled("LIGHT COMPONENTS");
       if (ImGui::Button("+ Directional Light", {-1.0F, 28.0F})) {
+        const SceneSnapshot before = scene.snapshot();
         auto& entity = scene.createEntity("Directional Light", EntityKind::DirectionalLight);
         selectedEntity_ = entity.id;
+        recordCommand(scene, before, "Create directional light");
       }
       for (const auto& entity : scene.entities()) {
         if (entity.kind == EntityKind::DirectionalLight &&
@@ -511,25 +519,69 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
     return;
   }
 
+  const auto trackLastItem = [this, &scene](const SceneSnapshot& before, bool changed) {
+    if (ImGui::IsItemActivated()) {
+      inspectorBeforeSnapshot_ = before;
+      inspectorEditActive_ = true;
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+      if (!inspectorEditActive_) inspectorBeforeSnapshot_ = before;
+      recordCommand(scene, inspectorBeforeSnapshot_, "Inspector edit");
+      inspectorEditActive_ = false;
+    } else if (ImGui::IsItemDeactivated() && inspectorEditActive_) {
+      inspectorEditActive_ = false;
+    } else if (changed && !inspectorEditActive_ && !ImGui::IsItemActive()) {
+      recordCommand(scene, before, "Inspector edit");
+    }
+  };
+
   std::array<char, 128> name{};
   const auto nameLength = (std::min)(entity->name.size(), name.size() - 1);
   std::memcpy(name.data(), entity->name.data(), nameLength);
-  if (ImGui::InputText("Name", name.data(), name.size())) entity->name = name.data();
+  {
+    const SceneSnapshot before = scene.snapshot();
+    const bool changed = ImGui::InputText("Name", name.data(), name.size());
+    if (changed) entity->name = name.data();
+    trackLastItem(before, changed);
+  }
 
   ImGui::TextDisabled("ID %llu", static_cast<unsigned long long>(entity->id));
   ImGui::TextDisabled("TYPE %s", kindLabel(entity->kind));
   ImGui::Separator();
   ImGui::TextUnformatted("Transform");
-  ImGui::DragFloat3("Position", glm::value_ptr(entity->transform.position), 0.05F);
-  ImGui::DragFloat3("Rotation", glm::value_ptr(entity->transform.rotation), 0.5F);
-  ImGui::DragFloat3("Scale", glm::value_ptr(entity->transform.scale), 0.025F, 0.001F, 1000.0F);
-  ImGui::Checkbox("Visible", &entity->visible);
+  {
+    const SceneSnapshot before = scene.snapshot();
+    const bool changed = ImGui::DragFloat3("Position", glm::value_ptr(entity->transform.position), 0.05F);
+    trackLastItem(before, changed);
+  }
+  {
+    const SceneSnapshot before = scene.snapshot();
+    const bool changed = ImGui::DragFloat3("Rotation", glm::value_ptr(entity->transform.rotation), 0.5F);
+    trackLastItem(before, changed);
+  }
+  {
+    const SceneSnapshot before = scene.snapshot();
+    const bool changed = ImGui::DragFloat3("Scale", glm::value_ptr(entity->transform.scale),
+                                           0.025F, 0.001F, 1000.0F);
+    trackLastItem(before, changed);
+  }
+  {
+    const SceneSnapshot before = scene.snapshot();
+    const bool changed = ImGui::Checkbox("Visible", &entity->visible);
+    trackLastItem(before, changed);
+  }
 
   if (entity->kind == EntityKind::Mesh) {
     ImGui::Separator();
     ImGui::TextUnformatted("Mesh Renderer");
-    ImGui::TextDisabled("Primitive: Cube (initial mesh backend)");
-    ImGui::TextDisabled("Material system is being rebuilt");
+    if (entity->mesh) {
+      ImGui::TextWrapped("Imported OBJ: %s", entity->assetPath.c_str());
+      ImGui::Text("Vertices: %zu | Triangles: %zu",
+                  entity->mesh->vertices.size(), entity->mesh->indices.size() / 3U);
+    } else {
+      ImGui::TextDisabled("Primitive: Cube");
+      ImGui::TextDisabled("Material system is being rebuilt");
+    }
   } else if (entity->kind == EntityKind::Camera) {
     ImGui::Separator();
     ImGui::TextUnformatted("Camera Component");
@@ -539,7 +591,6 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
   }
   ImGui::End();
 }
-
 void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
                                  float x, float y, float width, float height) {
   ImGui::SetNextWindowPos({x, y});
@@ -623,27 +674,15 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   }
   if (gizmoDragging_ && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
     if (Entity* edited = scene.findEntity(gizmoStartEntityId_)) {
-      TransformCommand command;
-      command.entityId = edited->id;
-      command.beforePosition = gizmoStartPosition_;
-      command.beforeRotation = gizmoStartRotation_;
-      command.beforeScale = gizmoStartScale_;
-      command.afterPosition = edited->transform.position;
-      command.afterRotation = edited->transform.rotation;
-      command.afterScale = edited->transform.scale;
-
       const bool changed =
-        glm::length(command.afterPosition - command.beforePosition) > 0.0001F ||
-        glm::length(command.afterRotation - command.beforeRotation) > 0.0001F ||
-        glm::length(command.afterScale - command.beforeScale) > 0.0001F;
-      if (changed) {
-        if (undoHistory_.size() >= 128) undoHistory_.erase(undoHistory_.begin());
-        undoHistory_.push_back(command);
-        redoHistory_.clear();
-      }
+        glm::length(edited->transform.position - gizmoStartPosition_) > 0.0001F ||
+        glm::length(edited->transform.rotation - gizmoStartRotation_) > 0.0001F ||
+        glm::length(edited->transform.scale - gizmoStartScale_) > 0.0001F;
+      if (changed) recordCommand(scene, gizmoBeforeSnapshot_, "Transform gizmo");
     }
     gizmoDragging_ = false;
     gizmoDragAxis_ = GizmoAxis::None;
+    gizmoDragPlane_ = GizmoPlane::None;
     gizmoStartEntityId_ = 0;
   }
 
@@ -912,13 +951,27 @@ void EditorLayer::loadScene(Scene& scene) {
 }
 
 
-void EditorLayer::applyTransformCommand(Scene& scene, const TransformCommand& command,
-                                        bool useAfter) {
-  Entity* entity = scene.findEntity(command.entityId);
-  if (!entity) return;
-  entity->transform.position = useAfter ? command.afterPosition : command.beforePosition;
-  entity->transform.rotation = useAfter ? command.afterRotation : command.beforeRotation;
-  entity->transform.scale = useAfter ? command.afterScale : command.beforeScale;
+void EditorLayer::recordCommand(Scene& scene, const SceneSnapshot& before,
+                                  std::string label) {
+  if (undoHistory_.size() >= 128) undoHistory_.erase(undoHistory_.begin());
+  EditorCommand command;
+  command.before = before;
+  command.after = scene.snapshot();
+  command.label = std::move(label);
+  undoHistory_.push_back(std::move(command));
+  redoHistory_.clear();
+}
+
+void EditorLayer::applySceneSnapshot(Scene& scene, const SceneSnapshot& snapshot) {
+  scene.restore(snapshot);
+  if (!scene.findEntity(selectedEntity_)) {
+    selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
+  }
+  gizmoDragging_ = false;
+  gizmoDragAxis_ = GizmoAxis::None;
+  gizmoDragPlane_ = GizmoPlane::None;
+  gizmoStartEntityId_ = 0;
+  inspectorEditActive_ = false;
 }
 
 } // namespace rage
