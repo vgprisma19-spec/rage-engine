@@ -1,0 +1,2 @@
+#pragma once
+#define RAGE_SHADER_DIRECTORY "@RAGE_SHADER_OUTPUT_DIR@"
