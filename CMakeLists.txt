@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(RAGEEngine VERSION 0.8.0 LANGUAGES CXX)
+include(CTest)
 option(RAGE_BUILD_EDITOR "Build the RAGE desktop editor" ON)
 option(RAGE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 set(CMAKE_CXX_STANDARD 20)
@@ -66,4 +67,15 @@ if(RAGE_BUILD_EDITOR)
   COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:RAGEEditor>/shaders"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/basic.vert.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/basic.frag.spv" VERBATIM)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(rage_scene_tests tests/SceneHierarchyTests.cpp src/scene/Scene.cpp)
+ target_include_directories(rage_scene_tests PRIVATE src)
+ target_link_libraries(rage_scene_tests PRIVATE glm::glm nlohmann_json::nlohmann_json)
+ target_compile_definitions(rage_scene_tests PRIVATE GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
+ if(MSVC)
+  target_compile_options(rage_scene_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_scene_hierarchy_and_components COMMAND rage_scene_tests)
 endif()
