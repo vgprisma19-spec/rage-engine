@@ -419,7 +419,7 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
         const SceneSnapshot before = scene.snapshot();
         auto& entity = scene.createEntity("Cube", EntityKind::Mesh);
         selectedEntity_ = entity.id;
-        recordCommand(scene, before, "Create cube");
+        recordCommand(scene, before, "Create entity with Mesh Renderer");
         statusMessage_ = "Cube created";
       }
       ImGui::SameLine();
@@ -427,23 +427,84 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
         const SceneSnapshot before = scene.snapshot();
         auto& entity = scene.createEntity("Empty", EntityKind::Empty);
         selectedEntity_ = entity.id;
-        recordCommand(scene, before, "Create empty");
+        recordCommand(scene, before, "Create empty entity");
         statusMessage_ = "Empty created";
       }
 
+      if (selectedEntity_ != 0) {
+        const Entity* selected = scene.findEntity(selectedEntity_);
+        if (selected && selected->parentId != 0 && ImGui::Button("UNPARENT SELECTED", {-1.0F, 24.0F})) {
+          const SceneSnapshot before = scene.snapshot();
+          if (scene.setParent(selectedEntity_, 0, true)) {
+            recordCommand(scene, before, "Unparent entity");
+            statusMessage_ = "Entity unparented";
+          }
+        }
+      }
+
       ImGui::Separator();
-      ImGui::TextDisabled("SCENE HIERARCHY");
+      ImGui::TextDisabled("SCENE HIERARCHY  |  DRAG ONTO AN OBJECT TO PARENT");
       if (ImGui::BeginChild("HierarchyItems", {0.0F, -36.0F}, true)) {
-        for (const auto& entity : scene.entities()) {
-          const std::string label =
-            (entity.visible ? "[ ] " : "[x] ") + entity.name + "##" + std::to_string(entity.id);
-          if (ImGui::Selectable(label.c_str(), selectedEntity_ == entity.id)) {
-            selectedEntity_ = entity.id;
-          }
+        const auto drawEntityNode = [&](auto&& self, std::uint64_t entityId) -> void {
+          const Entity* entity = scene.findEntity(entityId);
+          if (!entity) return;
+          const auto children = scene.childrenOf(entityId);
+          const bool hasChildren = !children.empty();
+
+          std::string componentSuffix;
+          if (entity->meshRenderer) componentSuffix += " [Mesh]";
+          if (entity->camera) componentSuffix += " [Camera]";
+          if (entity->directionalLight) componentSuffix += " [Light]";
+          const std::string label = entity->name + componentSuffix;
+          ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow |
+                                     ImGuiTreeNodeFlags_SpanAvailWidth;
+          if (!hasChildren) flags |= ImGuiTreeNodeFlags_Leaf;
+          if (selectedEntity_ == entityId) flags |= ImGuiTreeNodeFlags_Selected;
+
+          const bool open = ImGui::TreeNodeEx(
+            reinterpret_cast<void*>(static_cast<std::uintptr_t>(entityId)),
+            flags, "%s%s", entity->visible ? "" : "[Hidden] ", label.c_str());
+          if (ImGui::IsItemClicked()) selectedEntity_ = entityId;
           if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s | ID %llu", kindLabel(entity.kind),
-                              static_cast<unsigned long long>(entity.id));
+            ImGui::SetTooltip("ID %llu | Parent %llu",
+              static_cast<unsigned long long>(entity->id),
+              static_cast<unsigned long long>(entity->parentId));
           }
+
+          if (ImGui::BeginDragDropSource()) {
+            const std::uint64_t payloadId = entityId;
+            ImGui::SetDragDropPayload("RAGE_ENTITY", &payloadId, sizeof(payloadId));
+            ImGui::Text("Move under: %s", entity->name.c_str());
+            ImGui::EndDragDropSource();
+          }
+          if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("RAGE_ENTITY")) {
+              if (payload->DataSize == sizeof(std::uint64_t)) {
+                std::uint64_t childId = 0;
+                std::memcpy(&childId, payload->Data, sizeof(childId));
+                const SceneSnapshot before = scene.snapshot();
+                if (scene.setParent(childId, entityId, true)) {
+                  recordCommand(scene, before, "Parent entity");
+                  statusMessage_ = "Parent relationship updated";
+                } else {
+                  statusMessage_ = "Cannot parent an entity to itself or one of its descendants";
+                }
+              }
+            }
+            ImGui::EndDragDropTarget();
+          }
+
+          if (hasChildren && open) {
+            for (const auto childId : children) self(self, childId);
+            ImGui::TreePop();
+          }
+        };
+
+        for (const auto rootId : scene.childrenOf(0)) drawEntityNode(drawEntityNode, rootId);
+
+        if (ImGui::GetCursorPosY() < ImGui::GetWindowHeight()) {
+          ImGui::Separator();
+          ImGui::TextDisabled("Drag a hierarchy item onto another item to create a parent.");
         }
       }
       ImGui::EndChild();
@@ -455,8 +516,8 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
           gizmoDragging_ = false;
           gizmoDragAxis_ = GizmoAxis::None;
           gizmoDragPlane_ = GizmoPlane::None;
-          recordCommand(scene, before, "Delete object");
-          statusMessage_ = "Object deleted";
+          recordCommand(scene, before, "Delete entity");
+          statusMessage_ = "Object deleted; children were preserved in the hierarchy";
         }
       }
       ImGui::EndTabItem();
@@ -464,7 +525,7 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
 
     if (ImGui::BeginTabItem("SCRIPTS")) {
       ImGui::TextDisabled("SCRIPT WORKSPACE");
-      ImGui::TextWrapped("Desktop script editor and runtime are planned; no script is attached yet.");
+      ImGui::TextWrapped("Script components and runtime bindings are the next engine layer.");
       ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem("SCENE")) {
@@ -482,7 +543,7 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
         recordCommand(scene, before, "Create directional light");
       }
       for (const auto& entity : scene.entities()) {
-        if (entity.kind == EntityKind::DirectionalLight &&
+        if (entity.directionalLight &&
             ImGui::Selectable(entity.name.c_str(), selectedEntity_ == entity.id)) {
           selectedEntity_ = entity.id;
         }
@@ -509,7 +570,6 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
   }
   ImGui::End();
 }
-
 void EditorLayer::renderInspector(Scene& scene, float width, float height, float x) {
   ImGui::SetNextWindowPos({x, 44.0F});
   ImGui::SetNextWindowSize({width, height});
