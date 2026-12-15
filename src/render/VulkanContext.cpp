@@ -1012,6 +1012,16 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
                        0, sizeof(TransformPushConstants), &transforms);
     vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
   }
+
+  if (gridIndexCount_ > 0) {
+    const glm::mat4 identity{1.0F};
+    const TransformPushConstants gridTransforms{viewProjection, identity};
+    vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
+                       0, sizeof(TransformPushConstants), &gridTransforms);
+    vkCmdDrawIndexed(commandBuffer, gridIndexCount_, 1, gridFirstIndex_,
+                     static_cast<std::int32_t>(gridVertexOffset_), 0);
+  }
+
   if (imguiVulkanInitialized_) {
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
   }
