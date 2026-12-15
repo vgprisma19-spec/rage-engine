@@ -21,7 +21,7 @@ void Engine::run(){
  while(!window_.shouldClose()){
   window_.pollEvents();const auto now=Clock::now();
   const float dt=std::chrono::duration<float>(now-previous).count();previous=now;
-  graphics_.beginEditorFrame();editor_.render(scene_);
+  graphics_.beginEditorFrame();editor_.render(scene_,graphics_.camera());
   const Entity* selected=scene_.findEntity(editor_.selectedEntity());
   const glm::vec3 focusPoint=selected?selected->transform.position:glm::vec3(0.0F);
   const auto instances=scene_.renderInstances();
