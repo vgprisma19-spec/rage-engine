@@ -1,4 +1,4 @@
-# RAGE Engine — PC Edition 0.7 (Viewport Foundation)
+# RAGE Engine — PC Edition 0.8 (Scene Components and Hierarchy)
 
 RAGE is an independent native Windows game-engine project inspired by the ambition of large open-world rendering technology. Its PC runtime and editor are being designed around C++20 and Vulkan. The goal is a scalable high-realism renderer, not a mobile renderer stretched to a desktop window.
 
@@ -7,7 +7,10 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Native Windows 10/11 x64 application using C++20, CMake, GLFW and Vulkan 1.2+.
 - Dear ImGui editor with a dark purple theme.
 - Workspace tabs for Objects, Scripts, Scene, Lights, UI, Effects, Audio and Config.
-- Inspector controls for object name, position, rotation, scale and visibility.
+- Entity component model: Transform, optional Mesh Renderer, Camera and Directional Light components.
+- Drag-and-drop parent/child hierarchy with cycle prevention and world-transform preservation on reparent.
+- Recursive world transforms for rendering, selection outlines, picking and camera focus.
+- Inspector controls for entity identity, local transform, visibility and component properties.
 - Content Browser categories for Textures, Models, Scripts and Presets.
 - Versioned .ragescene scene save/load.
 - Free-fly, orbit, pan, focus and wheel-zoom camera navigation.
@@ -21,15 +24,16 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 
 ## Viewport controls
 
-- **W / A / S / D:** move the scene camera while the viewport is hovered.
-- **Q / E:** move vertically down / up.
-- **Right mouse + mouse movement:** look around.
+- **W / A / S / D:** free-fly forward, left, backward and right while the pointer is over the Scene Viewport.
+- **E / Q:** fly vertically up / down.
+- **Hold right mouse button + move mouse:** look around in free-fly mode; release right mouse to return the cursor.
 - **Middle mouse drag:** orbit around the current focus point.
-- **Shift + middle mouse drag:** pan the camera.
-- **Mouse wheel:** zoom toward or away from the focus point.
-- **F:** focus the selected scene object.
-- **Left Ctrl:** move faster.
-- **Left Shift:** descend slowly when not panning.
+- **Shift + middle mouse drag:** pan the camera and focus point together.
+- **Mouse wheel:** zoom toward or away from the focus point; while right mouse is held, it dollies the free camera.
+- **F:** focus the selected entity, using its world position (including its parents).
+- **Left Shift:** accelerate free-fly movement (3×) when the middle mouse button is not held.
+- **Left Ctrl:** precision movement (0.25×) when the middle mouse button is not held.
+- Keyboard flight is enabled while the Scene Viewport is hovered; click the viewport before using WASD.
 
 ## Selection, transform tools and model import
 
@@ -57,16 +61,15 @@ Keep the generated shaders folder beside RAGEEditor.exe.
 
 ## Development roadmap
 
-1. **Editor tools:** translate/rotate/scale gizmos, object picking, snapping, orientation widget, hierarchy parenting and undo/redo.
-2. **Scene and component architecture:** versioned components, parent/child transforms, commands and robust scene serialization.
-3. **Asset pipeline:** real import and processing for FBX, OBJ, glTF 2.0, textures and materials, with caching and safe error reporting.
-4. **High-realism renderer:** metallic-roughness PBR, normal maps, HDR, image-based lighting, shadow maps, reflections and temporal post-processing.
-5. **Atmosphere and weather:** physically-based blue daytime sky, physically dark night exposure, fog controls, dynamic weather and a Vulkan implementation of the RAGE volumetric-cloud system.
-6. **Engine runtime:** physics, animation, audio, scripting runtime, profiling and project packaging.
+1. **Scene/components foundation:** Transform, Mesh Renderer, Camera and Directional Light components; parent/child transforms and versioned scene serialization.
+2. **Asset pipeline:** extend OBJ with FBX, glTF 2.0, texture and material import, caching and safe error reporting.
+3. **High-realism renderer:** metallic-roughness PBR, normal maps, HDR, image-based lighting, shadow maps, reflections and temporal post-processing.
+4. **Atmosphere and weather:** physically-based blue daytime sky, physically dark night exposure, fog controls, dynamic weather and a Vulkan implementation of the RAGE volumetric-cloud system.
+5. **Engine runtime:** physics, animation, audio, scripting runtime, profiling and project packaging.
 
 ## Honest implementation status
 
-The grid and axes are real generated 3D geometry and the scene draw is clipped to the viewport. Transform gizmos, object picking, undo/redo, hierarchy parenting, real asset importers, PBR, shadow maps, reflections, sky, weather and volumetric clouds are not yet implemented. The Scripts, UI, Effects, Audio and Config tabs are currently organizational placeholders.
+The grid and axes are real generated 3D geometry and the scene draw is clipped to the viewport. The initial component model and parent/child transforms are implemented, including drag-and-drop parenting and world-transform preservation. The OBJ importer is implemented; FBX, glTF, MTL/material extraction and texture assignment are not. PBR, shadow maps, reflections, sky, weather and volumetric clouds remain future renderer work. Scripts, UI, Effects, Audio and Config tabs are organizational placeholders.
 
 The mobile Phase 4.2 graphics archive is a reference for porting the atmosphere/cloud subsystem. It is not the complete old mobile editor and its Android/OpenGL ES runtime is not reused as the PC renderer.
 
