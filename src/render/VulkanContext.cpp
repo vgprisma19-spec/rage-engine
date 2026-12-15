@@ -853,7 +853,8 @@ bool VulkanContext::createSyncObjects() {
   return true;
 }
 
-bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint32_t imageIndex,\n                                         float viewportAspect, std::span<const RenderInstance> instances) {
+bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint32_t imageIndex,
+                                         float viewportAspect, std::span<const RenderInstance> instances) {
   VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   if (!checkVk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer")) return false;
 
@@ -888,7 +889,10 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
   vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
 
-  const float fallbackAspect = static_cast<float>(swapchainExtent_.width) /\n                                static_cast<float>(std::max(swapchainExtent_.height, 1U));\n  const glm::mat4 viewProjection = camera_.viewProjection(\n    viewportAspect > 0.01F ? viewportAspect : fallbackAspect);
+  const float fallbackAspect = static_cast<float>(swapchainExtent_.width) /
+                                static_cast<float>(std::max(swapchainExtent_.height, 1U));
+  const glm::mat4 viewProjection = camera_.viewProjection(
+    viewportAspect > 0.01F ? viewportAspect : fallbackAspect);
   for (const auto& instance : instances) {
     const TransformPushConstants transforms{viewProjection * instance.model, instance.model};
     vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
@@ -903,9 +907,14 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   return checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
 }
 
-bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float deltaSeconds,\n                              bool viewportHovered, float viewportAspect, const glm::vec3& focusPoint,\n                              std::span<const RenderInstance> instances) {
+bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float deltaSeconds,
+                              bool viewportHovered, float viewportAspect, const glm::vec3& focusPoint,
+                              std::span<const RenderInstance> instances) {
   if (!initialized_) return false;
-  const ImGuiIO& io = ImGui::GetIO();\n  const bool allowKeyboard = viewportHovered && !io.WantCaptureKeyboard;\n  camera_.update(window, deltaSeconds, allowKeyboard, viewportHovered,\n                 viewportHovered ? io.MouseWheel : 0.0F, focusPoint);
+  const ImGuiIO& io = ImGui::GetIO();
+  const bool allowKeyboard = viewportHovered && !io.WantCaptureKeyboard;
+  camera_.update(window, deltaSeconds, allowKeyboard, viewportHovered,
+                 viewportHovered ? io.MouseWheel : 0.0F, focusPoint);
 
   if (!checkVk(vkWaitForFences(device_, 1, &inFlightFences_[currentFrame_], VK_TRUE,
                                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences")) return false;
