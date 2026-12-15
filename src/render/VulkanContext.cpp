@@ -1148,7 +1148,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float
                               const glm::vec3& focusPoint, std::span<const RenderInstance> instances) {
   if (!initialized_) return false;
   const ImGuiIO& io = ImGui::GetIO();
-  const bool allowKeyboard = viewportHovered && !io.WantCaptureKeyboard;
+  const bool allowKeyboard = viewportHovered && !io.WantTextInput;
   camera_.update(window, deltaSeconds, allowKeyboard, viewportHovered,
                  viewportHovered ? io.MouseWheel : 0.0F, focusPoint);
 
