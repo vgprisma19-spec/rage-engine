@@ -483,7 +483,7 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
                   recordCommand(scene, before, "Parent entity");
                   statusMessage_ = "Parent relationship updated";
                 } else {
-                  statusMessage_ = "Cannot parent an entity to itself or one of its descendants";
+                  statusMessage_ = "Parenting blocked: cycle or world transform would require unsupported shear";
                 }
               }
             }
@@ -514,6 +514,8 @@ void EditorLayer::renderHierarchy(Scene& scene, float width, float height) {
           gizmoDragPlane_ = GizmoPlane::None;
           recordCommand(scene, before, "Delete entity");
           statusMessage_ = "Object deleted; children were preserved in the hierarchy";
+        } else {
+          statusMessage_ = "Delete blocked: child transforms cannot be represented safely as TRS under the new parent";
         }
       }
       ImGui::EndTabItem();
