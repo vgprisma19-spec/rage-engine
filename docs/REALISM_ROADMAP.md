@@ -13,9 +13,9 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Existing fly, orbit, pan, zoom and focus camera controls are retained.
 
 ### Remaining in 0.7
-- Plane handles and more advanced gizmo constraints; current axis handles are functional.
-- General mesh picking after imported models are introduced; current picking tests transformed unit-cube primitives.
-- Undo/redo support for Inspector fields and entity create/delete operations; gizmo transform edits already have history.
+- Advanced center/plane gizmo constraints and improved rotation interaction; basic plane handles are now functional.
+- FBX/glTF import and material extraction; the current real imported-mesh path is OBJ.
+- Undo/redo for future reparenting and component operations; Inspector and entity create/delete history are now functional.
 - Grid visibility, grid spacing and snapping controls.
 - Viewport orientation widget and camera projection options.
 - Hierarchy parenting and drag/drop.
