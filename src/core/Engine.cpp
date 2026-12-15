@@ -26,7 +26,7 @@ void Engine::run(){
   const glm::vec3 focusPoint=selected?selected->transform.position:glm::vec3(0.0F);
   const auto instances=scene_.renderInstances();
   if(!graphics_.drawFrame(window_.nativeHandle(),window_.consumeFramebufferResized(),dt,
-                          editor_.viewportHovered(),editor_.viewportAspect(),focusPoint,instances)){
+                          editor_.viewportHovered(),editor_.viewportAspect(),editor_.viewportRect(),focusPoint,instances)){
    std::cerr<<"The Vulkan frame loop reported a fatal error.\n";break;}
  }
  graphics_.waitIdle();
