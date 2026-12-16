@@ -50,19 +50,21 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 
 ## Milestone 1.1 — High-realism rendering
 
-### Implemented in RAGE PC 0.10
+### Implemented in RAGE PC 0.11
 - Per-swapchain-image floating-point HDR scene targets with a supported R16F/R32F format choice.
 - Dedicated scene and presentation render passes, with a fullscreen ACES fitted tone-mapping pass.
-- One camera-centered directional shadow map (2048×2048), a depth-only shadow pipeline and manual 3×3 PCF filtering in PBR/Toon.
+- Three stabilized directional CSM cascades in a 2048×2048-per-layer depth texture array, with log/linear splits, texel-snapped matrices and manual 3×3 PCF in PBR/Toon.
+- Inspector manual exposure control from −5 to +5 EV, applied in linear HDR before ACES.
+- Camera-frustum culling for opaque geometry; off-camera candidates remain in the shadow pass so they can cast into camera view.
 - Editor UI is rendered after the scene tone-mapping pass.
 
 ### Remaining
 - Metallic-roughness PBR material model.
 - Tangent space, normal maps, roughness/metallic/ambient-occlusion and emissive maps.
-- Automatic/manual exposure controls, temporal exposure adaptation and broader color management; the initial HDR target and ACES fitted tone mapper are implemented.
+- Automatic exposure, temporal exposure adaptation and broader color management; manual EV exposure and ACES are implemented.
 - Image-based lighting using environment maps and prefiltered specular data.
 - Directional, point and spot lights.
-- Cascaded directional shadow maps, stabilized shadow frusta, configurable map resolution and filtered point/spot-light shadows; current implementation has one camera-centered 2048×2048 directional map with 3×3 PCF.
+- Cascade transition blending, configurable resolution and filtered point/spot-light shadows; current three-cascade directional map is a first baseline.
 - Reflection pipeline: start with robust screen-space/planar options and add hardware ray tracing only as an optional feature tier.
 - Temporal anti-aliasing and selected post-processing with quality settings.
 
@@ -84,6 +86,33 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Audio sources, spatial audio and mixers.
 - Script editor and runtime with safe reload and debugging.
 - Profiler, GPU timings, memory reports and project build/package pipeline.
+
+## Milestone 1.4 — Core runtime foundations
+
+### Implemented as initial reusable modules in RAGE PC 0.11
+- Monotonic frame clock with bounded Delta Time.
+- GLFW keyboard/mouse/gamepad polling abstraction for the current Windows desktop platform.
+- Thread-safe binary resource cache and worker job queue with futures and idle synchronization.
+- Physics baseline: sphere rigid bodies, gravity, ground-plane response, sphere/sphere collision and raycast; Rigid Body is editable in Inspector and serialized in scene format v5.
+- Transform-keyframe animation clip sampling and playback.
+- A* pathfinding over an explicit navigation graph.
+- Native C++ script lifecycle callbacks with exception isolation and per-entity status.
+- Windows WAV playback baseline and UDP datagram send/receive transport.
+- Localization catalogs with locale selection and English fallback.
+- CPU scoped profiler, frame input replay data model, generic type-indexed ECS registry.
+- UI canvas hierarchy/layout/hit-testing data model, asset-copy cooker with output path checks, and Windows crash minidumps.
+- Camera frustum culling on opaque geometry.
+
+### Still planned before calling these production systems
+- Full cross-platform OS backends, touch/gamepad action maps and input recording from live hardware.
+- General rigid-body solver, convex/mesh colliders, constraints, character controller and ragdolls.
+- Skeletal animation, blend trees, IK and animation graph editor.
+- Lua/C# runtime or visual scripting, debugger and hot reload.
+- Audio mixer, multiple voices, streaming, spatial audio and effects.
+- Real runtime-rendered UI/HUD with text/font, responsive layout and input routing.
+- Replication protocol, prediction/interpolation, reliability, session management and matchmaking.
+- True world-cell streaming, occlusion culling, mesh LOD and asynchronous GPU residency.
+- Asset format conversion/compression/cooking, reflection metadata generation, telemetry transport and deterministic full simulation replay.
 
 ## Quality and validation gates
 
@@ -108,4 +137,4 @@ The open-world requirements belong to systems that consume the scene and asset a
 - **Vehicle physics:** a dedicated physics layer for suspension, tire forces, traction, collision shapes and vehicle-specific constraints, independently testable from rendering.
 - **Combat and wanted response:** gameplay modules for perception, cover queries, factions, ballistic simulation and police response state machines.
 - **Missions/economy/persistence:** data-driven quest graphs, inventories, world-state save data and transactional save versioning.
-These are roadmap systems, not implemented in the current 0.10 renderer milestone.
+These are roadmap systems, not implemented in the current 0.11 renderer milestone.
