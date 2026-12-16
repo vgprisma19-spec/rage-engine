@@ -16,12 +16,13 @@ public:
  VulkanContext()=default;~VulkanContext();
  VulkanContext(const VulkanContext&)=delete;VulkanContext& operator=(const VulkanContext&)=delete;
  bool initialize(GLFWwindow* window);void beginEditorFrame();
- bool drawFrame(GLFWwindow* window,bool framebufferResized,float deltaSeconds,bool viewportHovered,float viewportAspect,const glm::vec4& viewportRect,const glm::vec3& focusPoint,std::span<const RenderInstance> instances);
+ bool drawFrame(GLFWwindow* window,bool framebufferResized,float deltaSeconds,bool viewportHovered,float viewportAspect,const glm::vec4& viewportRect,const glm::vec3& focusPoint,std::span<const RenderInstance> instances,float exposureEv);
  void waitIdle()const;void shutdown();
  [[nodiscard]]const std::string& deviceName()const{return deviceName_;}
  [[nodiscard]]const Camera& camera()const{return camera_;}
 private:
  static constexpr std::uint32_t kFramesInFlight=2;
+ static constexpr std::uint32_t kShadowCascadeCount=3;
  bool createInstance();bool selectPhysicalDevice();bool createLogicalDevice();
  struct ImportedMeshBuffers { const MeshGeometry* source{nullptr}; VkBuffer vertex{VK_NULL_HANDLE}; VkDeviceMemory vertexMemory{VK_NULL_HANDLE}; VkBuffer index{VK_NULL_HANDLE}; VkDeviceMemory indexMemory{VK_NULL_HANDLE}; std::uint32_t indexCount{0}; };
  struct DrawUniformResources {
@@ -39,7 +40,7 @@ private:
  bool createToneMappingResources();bool createToneMappingPipeline();bool createShadowResources();bool createShadowRenderPass();bool createShadowFramebuffer();bool createShadowPipeline();
  bool createCommandPool();bool createCommandBuffers();bool createSyncObjects();bool createImGuiDescriptorPool();
  bool initializeImGuiRenderer();void shutdownImGuiRenderer();bool initializeEditorUi(GLFWwindow*);void shutdownEditorUi();
- bool recordCommandBuffer(VkCommandBuffer,std::uint32_t,float viewportAspect,const glm::vec4& viewportRect,std::span<const RenderInstance>);
+ bool recordCommandBuffer(VkCommandBuffer,std::uint32_t,float viewportAspect,const glm::vec4& viewportRect,std::span<const RenderInstance>,float exposureEv);
  bool recreateSwapchain(GLFWwindow*);void cleanupSwapchain();void cleanupDepthResources();void cleanupHdrResources();void cleanupShadowResources();
  bool loadShader(const std::filesystem::path&,std::vector<std::uint32_t>&)const;
  std::uint32_t findMemoryType(std::uint32_t,VkMemoryPropertyFlags)const;VkFormat findDepthFormat()const;VkFormat findHdrFormat()const;
@@ -59,9 +60,13 @@ private:
  VkDescriptorSetLayout toneMapDescriptorSetLayout_{VK_NULL_HANDLE};VkDescriptorPool toneMapDescriptorPool_{VK_NULL_HANDLE};
  std::vector<VkDescriptorSet> toneMapDescriptorSets_;VkPipelineLayout toneMapPipelineLayout_{VK_NULL_HANDLE};VkPipeline toneMapPipeline_{VK_NULL_HANDLE};
  VkImage shadowImage_{VK_NULL_HANDLE};VkDeviceMemory shadowImageMemory_{VK_NULL_HANDLE};VkImageView shadowImageView_{VK_NULL_HANDLE};
- VkSampler shadowSampler_{VK_NULL_HANDLE};VkRenderPass shadowRenderPass_{VK_NULL_HANDLE};VkFramebuffer shadowFramebuffer_{VK_NULL_HANDLE};
+ std::array<VkImageView,kShadowCascadeCount> shadowCascadeViews_{};
+ VkSampler shadowSampler_{VK_NULL_HANDLE};VkRenderPass shadowRenderPass_{VK_NULL_HANDLE};
+ std::array<VkFramebuffer,kShadowCascadeCount> shadowFramebuffers_{};
  VkPipelineLayout shadowPipelineLayout_{VK_NULL_HANDLE};VkPipeline shadowPipeline_{VK_NULL_HANDLE};
- VkExtent2D shadowExtent_{2048,2048};glm::mat4 shadowViewProjection_{1.0F};
+ VkExtent2D shadowExtent_{2048,2048};
+ std::array<glm::mat4,kShadowCascadeCount> shadowViewProjections_{};
+ glm::vec4 shadowCascadeSplits_{35.0F,100.0F,300.0F,0.0F};
  VkBuffer vertexBuffer_{VK_NULL_HANDLE};VkDeviceMemory vertexBufferMemory_{VK_NULL_HANDLE};
  VkBuffer indexBuffer_{VK_NULL_HANDLE};VkDeviceMemory indexBufferMemory_{VK_NULL_HANDLE};
  std::uint32_t indexCount_{0},gridIndexCount_{0},gridFirstIndex_{0},gridVertexOffset_{0};
