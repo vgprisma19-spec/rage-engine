@@ -19,6 +19,7 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Layered PBR controls: clearcoat GGX lobe, clearcoat roughness, wetness-driven roughness response and dust tint/roughness response; values are stored in scene format v6.
 - OBJ import reads vt UVs and position/UV/normal face references, supports positive and negative indices, and generates tangent/bitangent handedness per triangle.
 - Vulkan mesh vertices carry UV and tangent data; imported meshes and the editor cube expose five vertex attributes.
+- Windows min/max macros are disabled before GLFW/Vulkan headers to keep standard-library `std::min` / `std::max` calls compatible with MSVC.
 - Windows Imaging Component decodes PNG/JPEG/BMP/TIFF to RGBA, uploads GPU textures through staging buffers and explicit image-layout barriers, and caches SRGB/linear variants.
 - Per-material base-color, tangent-space normal, metallic-roughness, ambient-occlusion and emissive maps are bound to the forward shader. Missing/invalid paths use valid neutral defaults instead of uninitialized descriptors.
 - Base-color and emissive maps use SRGB; normal, metallic-roughness and AO maps use linear UNORM data.
