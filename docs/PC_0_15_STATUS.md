@@ -12,6 +12,8 @@
 ## Tests
 - Added camera focus/zoom bounds regression tests, including non-finite and extreme radius inputs.
 - Existing HDR decoder/IBL convolution and scene/import tests remain enabled in CTest.
+- GitHub Actions run #257 completed successfully: Windows x64 editor/shader build, all CTest tests and package upload passed.
+- The renderer compile failure from 0.14 was fixed by including the environment-map module header in VulkanContext.cpp.
 
 ## Known limits
 - Interactive visual validation with multiple imported OBJ models, high-DPI displays and physical Vulkan GPUs is still required.

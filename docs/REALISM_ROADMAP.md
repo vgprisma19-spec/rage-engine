@@ -96,7 +96,6 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Async HDR decoding/convolution and GPU upload so environment changes do not stall the render loop.
 - Environment intensity/rotation/exposure controls and visual skybox/background rendering.
 - Automatic exposure, temporal exposure adaptation and broader color management; manual EV exposure and ACES are implemented.
-- Image-based lighting using environment maps and prefiltered specular data (irradiance + prefiltered specular + BRDF LUT).
 - Directional, point and spot lights.
 - Cascade transition blending, configurable resolution and filtered point/spot-light shadows; current three-cascade directional map is a first baseline.
 - Reflection pipeline: start with robust screen-space/planar options and add hardware ray tracing only as an optional feature tier.
