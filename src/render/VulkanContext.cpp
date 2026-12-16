@@ -91,8 +91,9 @@ struct alignas(16) DrawUniformData {
   glm::vec4 lightDirectionIntensity{-0.4F, -1.0F, -0.3F, 1.0F};
   glm::vec4 lightColor{1.0F};
   glm::vec4 cameraPosition{0.0F, 0.0F, 0.0F, 1.0F};
+  glm::mat4 lightViewProjection{1.0F};
 };
-static_assert(sizeof(DrawUniformData) == 160,
+static_assert(sizeof(DrawUniformData) == 224,
               "Draw uniform block must match std140 shader layout.");
 
 struct SwapchainSupport {
@@ -213,22 +214,22 @@ VulkanContext::~VulkanContext() {
 bool VulkanContext::initialize(GLFWwindow* window) {
   if (!window || !createInstance()) return false;
   if (!checkVk(glfwCreateWindowSurface(instance_, window, nullptr, &surface_), "glfwCreateWindowSurface")) return false;
-  if (!selectPhysicalDevice() || !createLogicalDevice() ||
-      !createDrawDescriptorResources()) return false;
-
+  if (!selectPhysicalDevice() || !createLogicalDevice() || !createDrawDescriptorResources()) return false;
   if (!createSwapchain(window) || !createImageViews() || !createDepthResources() ||
-      !createRenderPass() || !createGraphicsPipeline() || !createFramebuffers() ||
-      !createCommandPool() || !createGeometryBuffers() ||
-      !createCommandBuffers() || !createImGuiDescriptorPool() ||
-      !createSyncObjects() || !initializeEditorUi(window)) {
+      !createHdrResources() || !createRenderPass() || !createFramebuffers() ||
+      !createSceneFramebuffers() || !createGraphicsPipeline() ||
+      !createToneMappingResources() || !createToneMappingPipeline() ||
+      !createShadowResources() || !createShadowRenderPass() ||
+      !createShadowFramebuffer() || !createShadowPipeline() ||
+      !createCommandPool() || !createGeometryBuffers() || !createCommandBuffers() ||
+      !createImGuiDescriptorPool() || !createSyncObjects() || !initializeEditorUi(window)) {
     return false;
   }
-
   initialized_ = true;
   return true;
 }
 
-bool VulkanContext::createInstance() {
+bool VulkanContext::createInstance() {bool VulkanContext::createInstance() {
   std::uint32_t extensionCount = 0;
   const char** extensions = glfwGetRequiredInstanceExtensions(&extensionCount);
   if (!extensions || extensionCount == 0) {
@@ -657,40 +658,31 @@ void VulkanContext::destroyImportedMeshBuffers() {
 }
 
 bool VulkanContext::createDrawDescriptorResources() {
-  VkDescriptorSetLayoutBinding binding{};
-  binding.binding = 0;
-  binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-  binding.descriptorCount = 1;
-  binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-
-  VkDescriptorSetLayoutCreateInfo layoutInfo{
-    VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
-  };
-  layoutInfo.bindingCount = 1;
-  layoutInfo.pBindings = &binding;
-  if (!checkVk(vkCreateDescriptorSetLayout(device_, &layoutInfo, nullptr,
-                                            &drawDescriptorSetLayout_),
+  std::array<VkDescriptorSetLayoutBinding, 2> bindings{};
+  bindings[0].binding = 0; bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+  bindings[0].descriptorCount = 1; bindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+  bindings[1].binding = 1; bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  bindings[1].descriptorCount = 1; bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+  VkDescriptorSetLayoutCreateInfo layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+  layout.bindingCount = static_cast<std::uint32_t>(bindings.size()); layout.pBindings = bindings.data();
+  if (!checkVk(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &drawDescriptorSetLayout_),
                "vkCreateDescriptorSetLayout(draw data)")) return false;
-
-  VkDescriptorPoolSize poolSize{};
-  poolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-  poolSize.descriptorCount = 8192;
-
-  VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-  poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-  poolInfo.maxSets = 8192;
-  poolInfo.poolSizeCount = 1;
-  poolInfo.pPoolSizes = &poolSize;
-  if (!checkVk(vkCreateDescriptorPool(device_, &poolInfo, nullptr, &drawDescriptorPool_),
+  std::array<VkDescriptorPoolSize, 2> sizes{{
+    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8192},
+    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8192}
+  }};
+  VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+  pool.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT; pool.maxSets = 8192;
+  pool.poolSizeCount = static_cast<std::uint32_t>(sizes.size()); pool.pPoolSizes = sizes.data();
+  if (!checkVk(vkCreateDescriptorPool(device_, &pool, nullptr, &drawDescriptorPool_),
                "vkCreateDescriptorPool(draw data)")) {
     vkDestroyDescriptorSetLayout(device_, drawDescriptorSetLayout_, nullptr);
-    drawDescriptorSetLayout_ = VK_NULL_HANDLE;
-    return false;
+    drawDescriptorSetLayout_ = VK_NULL_HANDLE; return false;
   }
   return true;
 }
 
-bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
+bool VulkanContext::ensureDrawUniformResources(bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
   if (drawUniformResources_.contains(entityId)) return true;
   if (drawDescriptorSetLayout_ == VK_NULL_HANDLE || drawDescriptorPool_ == VK_NULL_HANDLE) {
     return false;
@@ -725,22 +717,31 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
     return false;
   }
 
+  if (shadowSampler_ == VK_NULL_HANDLE || shadowImageView_ == VK_NULL_HANDLE) {
+    for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
+      vkDestroyBuffer(device_, resources.buffers[frame], nullptr);
+      vkFreeMemory(device_, resources.memories[frame], nullptr);
+    }
+    vkFreeDescriptorSets(device_, drawDescriptorPool_, kFramesInFlight, resources.descriptorSets.data());
+    return false;
+  }
   for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
     VkDescriptorBufferInfo bufferInfo{};
-    bufferInfo.buffer = resources.buffers[frame];
-    bufferInfo.offset = 0;
-    bufferInfo.range = sizeof(DrawUniformData);
-
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = resources.descriptorSets[frame];
-    write.dstBinding = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    write.pBufferInfo = &bufferInfo;
-    vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+    bufferInfo.buffer = resources.buffers[frame]; bufferInfo.offset = 0; bufferInfo.range = sizeof(DrawUniformData);
+    VkDescriptorImageInfo shadowInfo{};
+    shadowInfo.sampler = shadowSampler_; shadowInfo.imageView = shadowImageView_;
+    shadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    std::array<VkWriteDescriptorSet, 2> writes{};
+    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[0].dstSet = resources.descriptorSets[frame];
+    writes[0].dstBinding = 0; writes[0].descriptorCount = 1; writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    writes[0].pBufferInfo = &bufferInfo;
+    writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[1].dstSet = resources.descriptorSets[frame];
+    writes[1].dstBinding = 1; writes[1].descriptorCount = 1; writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[1].pImageInfo = &shadowInfo;
+    vkUpdateDescriptorSets(device_, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
   }
 
-  drawUniformResources_.emplace(entityId, std::move(resources));
+  drawUniformResources_.emplace(entityId, std::move(resources));  drawUniformResources_.emplace(entityId, std::move(resources));
   return true;
 }
 
@@ -764,6 +765,7 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
     instance.directionalLight.direction, instance.directionalLight.intensity);
   data.lightColor = glm::vec4(instance.directionalLight.color, 1.0F);
   data.cameraPosition = glm::vec4(camera_.position(), 1.0F);
+  data.lightViewProjection = shadowViewProjection_;
 
   void* mapped = nullptr;
   if (!checkVk(vkMapMemory(device_, found->second.memories[frameIndex], 0,
@@ -850,6 +852,9 @@ bool VulkanContext::createSwapchain(GLFWwindow* window) {
   if (!checkVk(vkGetSwapchainImagesKHR(device_, swapchain_, &imageCount, swapchainImages_.data()),
                "vkGetSwapchainImagesKHR")) return false;
   swapchainImageFormat_ = surfaceFormat.format;
+  swapchainIsSrgb_ = surfaceFormat.format == VK_FORMAT_B8G8R8A8_SRGB ||
+                     surfaceFormat.format == VK_FORMAT_R8G8B8A8_SRGB ||
+                     surfaceFormat.format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
   swapchainExtent_ = extent;
   return true;
 }
@@ -942,61 +947,299 @@ bool VulkanContext::createDepthResources() {
   return true;
 }
 
-bool VulkanContext::createRenderPass() {
-  std::array<VkAttachmentDescription, 2> attachments{};
-
-  attachments[0].format = swapchainImageFormat_;
-  attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
-  attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-  attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-  attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-  attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-  attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-  attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-  attachments[1].format = depthFormat_;
-  attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
-  attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-  attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-  attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-  attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-  attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-  attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-  VkAttachmentReference colorReference{};
-  colorReference.attachment = 0;
-  colorReference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  VkAttachmentReference depthReference{};
-  depthReference.attachment = 1;
-  depthReference.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-  VkSubpassDescription subpass{};
-  subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-  subpass.colorAttachmentCount = 1;
-  subpass.pColorAttachments = &colorReference;
-  subpass.pDepthStencilAttachment = &depthReference;
-
-  VkSubpassDependency dependency{};
-  dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
-  dependency.dstSubpass = 0;
-  dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-  dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-  dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-
-  VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-  info.attachmentCount = static_cast<std::uint32_t>(attachments.size());
-  info.pAttachments = attachments.data();
-  info.subpassCount = 1;
-  info.pSubpasses = &subpass;
-  info.dependencyCount = 1;
-  info.pDependencies = &dependency;
-  return checkVk(vkCreateRenderPass(device_, &info, nullptr, &renderPass_), "vkCreateRenderPass");
+VkFormat VulkanContext::findHdrFormat() const {
+  constexpr std::array candidates{VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT};
+  for (const auto format : candidates) {
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(physicalDevice_, format, &properties);
+    constexpr VkFormatFeatureFlags required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if ((properties.optimalTilingFeatures & required) == required) return format;
+  }
+  return VK_FORMAT_UNDEFINED;
 }
 
-bool VulkanContext::loadShader(const std::filesystem::path& path, std::vector<std::uint32_t>& code) const {
+bool VulkanContext::createHdrResources() {
+  hdrFormat_ = findHdrFormat();
+  if (hdrFormat_ == VK_FORMAT_UNDEFINED) {
+    std::cerr << "No sampled floating-point color attachment format is available for HDR.\\n";
+    return false;
+  }
+  const std::size_t count = swapchainImages_.size();
+  hdrImages_.assign(count, VK_NULL_HANDLE);
+  hdrImageMemories_.assign(count, VK_NULL_HANDLE);
+  hdrImageViews_.assign(count, VK_NULL_HANDLE);
+  for (std::size_t i = 0; i < count; ++i) {
+    VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.extent = {swapchainExtent_.width, swapchainExtent_.height, 1};
+    imageInfo.mipLevels = 1; imageInfo.arrayLayers = 1;
+    imageInfo.format = hdrFormat_; imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    imageInfo.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT; imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (!checkVk(vkCreateImage(device_, &imageInfo, nullptr, &hdrImages_[i]), "vkCreateImage(HDR)")) return false;
+    VkMemoryRequirements requirements{};
+    vkGetImageMemoryRequirements(device_, hdrImages_[i], &requirements);
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    try { allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); }
+    catch (const std::exception& error) { std::cerr << error.what() << '\\n'; return false; }
+    if (!checkVk(vkAllocateMemory(device_, &allocation, nullptr, &hdrImageMemories_[i]), "vkAllocateMemory(HDR)")) return false;
+    if (!checkVk(vkBindImageMemory(device_, hdrImages_[i], hdrImageMemories_[i], 0), "vkBindImageMemory(HDR)")) return false;
+    if (!createImageView(hdrImages_[i], hdrFormat_, VK_IMAGE_ASPECT_COLOR_BIT, hdrImageViews_[i])) return false;
+  }
+  VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+  sampler.magFilter = VK_FILTER_LINEAR; sampler.minFilter = VK_FILTER_LINEAR;
+  sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+  sampler.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler.maxAnisotropy = 1.0F; sampler.minLod = 0.0F; sampler.maxLod = 0.0F;
+  return checkVk(vkCreateSampler(device_, &sampler, nullptr, &hdrSampler_), "vkCreateSampler(HDR)");
+}
+
+bool VulkanContext::createToneMappingResources() {
+  VkDescriptorSetLayoutBinding binding{};
+  binding.binding = 0; binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  binding.descriptorCount = 1; binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+  VkDescriptorSetLayoutCreateInfo layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+  layout.bindingCount = 1; layout.pBindings = &binding;
+  if (!checkVk(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &toneMapDescriptorSetLayout_),
+               "vkCreateDescriptorSetLayout(tone mapping)")) return false;
+  VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<std::uint32_t>(hdrImageViews_.size())};
+  VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+  pool.maxSets = static_cast<std::uint32_t>(hdrImageViews_.size()); pool.poolSizeCount = 1; pool.pPoolSizes = &size;
+  if (!checkVk(vkCreateDescriptorPool(device_, &pool, nullptr, &toneMapDescriptorPool_),
+               "vkCreateDescriptorPool(tone mapping)")) return false;
+  std::vector<VkDescriptorSetLayout> layouts(hdrImageViews_.size(), toneMapDescriptorSetLayout_);
+  toneMapDescriptorSets_.resize(hdrImageViews_.size(), VK_NULL_HANDLE);
+  VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+  allocation.descriptorPool = toneMapDescriptorPool_;
+  allocation.descriptorSetCount = static_cast<std::uint32_t>(layouts.size()); allocation.pSetLayouts = layouts.data();
+  if (!checkVk(vkAllocateDescriptorSets(device_, &allocation, toneMapDescriptorSets_.data()),
+               "vkAllocateDescriptorSets(tone mapping)")) return false;
+  for (std::size_t i = 0; i < toneMapDescriptorSets_.size(); ++i) {
+    VkDescriptorImageInfo image{};
+    image.sampler = hdrSampler_; image.imageView = hdrImageViews_[i];
+    image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = toneMapDescriptorSets_[i]; write.dstBinding = 0; write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; write.pImageInfo = &image;
+    vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+  }
+  return true;
+}
+
+bool VulkanContext::createToneMappingPipeline() {
+  std::vector<std::uint32_t> vertexCode, fragmentCode;
+  const auto dir = executableDirectory() / L"shaders";
+  if (!loadShader(dir / L"tonemap.vert.spv", vertexCode) || !loadShader(dir / L"tonemap.frag.spv", fragmentCode)) return false;
+  const VkShaderModule vertex = createShaderModule(device_, vertexCode);
+  const VkShaderModule fragment = createShaderModule(device_, fragmentCode);
+  if (vertex == VK_NULL_HANDLE || fragment == VK_NULL_HANDLE) {
+    if (vertex != VK_NULL_HANDLE) vkDestroyShaderModule(device_, vertex, nullptr);
+    if (fragment != VK_NULL_HANDLE) vkDestroyShaderModule(device_, fragment, nullptr);
+    return false;
+  }
+  VkPipelineShaderStageCreateInfo vs{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+  vs.stage = VK_SHADER_STAGE_VERTEX_BIT; vs.module = vertex; vs.pName = "main";
+  VkPipelineShaderStageCreateInfo fs{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+  fs.stage = VK_SHADER_STAGE_FRAGMENT_BIT; fs.module = fragment; fs.pName = "main";
+  const std::array stages{vs, fs};
+  VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+  VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+  assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+  VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+  viewport.viewportCount = 1; viewport.scissorCount = 1;
+  VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+  raster.polygonMode = VK_POLYGON_MODE_FILL; raster.cullMode = VK_CULL_MODE_NONE;
+  raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; raster.lineWidth = 1.0F;
+  VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+  ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+  VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+  depth.depthTestEnable = VK_FALSE; depth.depthWriteEnable = VK_FALSE;
+  VkPipelineColorBlendAttachmentState attachment{};
+  attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+  VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+  blend.attachmentCount = 1; blend.pAttachments = &attachment;
+  const std::array dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+  VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+  dynamic.dynamicStateCount = static_cast<std::uint32_t>(dynamicStates.size()); dynamic.pDynamicStates = dynamicStates.data();
+  VkPushConstantRange push{}; push.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; push.size = sizeof(std::int32_t);
+  VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+  layout.setLayoutCount = 1; layout.pSetLayouts = &toneMapDescriptorSetLayout_;
+  layout.pushConstantRangeCount = 1; layout.pPushConstantRanges = &push;
+  bool ok = checkVk(vkCreatePipelineLayout(device_, &layout, nullptr, &toneMapPipelineLayout_), "vkCreatePipelineLayout(ACES)");
+  if (ok) {
+    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    info.stageCount = static_cast<std::uint32_t>(stages.size()); info.pStages = stages.data();
+    info.pVertexInputState = &vertexInput; info.pInputAssemblyState = &assembly; info.pViewportState = &viewport;
+    info.pRasterizationState = &raster; info.pMultisampleState = &ms; info.pDepthStencilState = &depth;
+    info.pColorBlendState = &blend; info.pDynamicState = &dynamic; info.layout = toneMapPipelineLayout_;
+    info.renderPass = renderPass_; info.subpass = 0;
+    ok = checkVk(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &toneMapPipeline_),
+                 "vkCreateGraphicsPipelines(ACES)");
+  }
+  vkDestroyShaderModule(device_, fragment, nullptr); vkDestroyShaderModule(device_, vertex, nullptr);
+  return ok;
+}
+
+bool VulkanContext::createShadowResources() {
+  if (shadowImage_ != VK_NULL_HANDLE) return true;
+  VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+  image.imageType = VK_IMAGE_TYPE_2D; image.extent = {shadowExtent_.width, shadowExtent_.height, 1};
+  image.mipLevels = 1; image.arrayLayers = 1; image.format = depthFormat_;
+  image.tiling = VK_IMAGE_TILING_OPTIMAL; image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+  image.samples = VK_SAMPLE_COUNT_1_BIT; image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  if (!checkVk(vkCreateImage(device_, &image, nullptr, &shadowImage_), "vkCreateImage(shadow)")) return false;
+  VkMemoryRequirements req{}; vkGetImageMemoryRequirements(device_, shadowImage_, &req);
+  VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO}; allocation.allocationSize = req.size;
+  try { allocation.memoryTypeIndex = findMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); }
+  catch (const std::exception& error) { std::cerr << error.what() << '\\n'; return false; }
+  if (!checkVk(vkAllocateMemory(device_, &allocation, nullptr, &shadowImageMemory_), "vkAllocateMemory(shadow)")) return false;
+  if (!checkVk(vkBindImageMemory(device_, shadowImage_, shadowImageMemory_, 0), "vkBindImageMemory(shadow)")) return false;
+  if (!createImageView(shadowImage_, depthFormat_, VK_IMAGE_ASPECT_DEPTH_BIT, shadowImageView_)) return false;
+  VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+  sampler.magFilter = VK_FILTER_NEAREST; sampler.minFilter = VK_FILTER_NEAREST;
+  sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+  sampler.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+  sampler.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+  sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+  sampler.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE; sampler.minLod = 0.0F; sampler.maxLod = 0.0F;
+  return checkVk(vkCreateSampler(device_, &sampler, nullptr, &shadowSampler_), "vkCreateSampler(shadow)");
+}
+
+bool VulkanContext::createShadowRenderPass() {
+  VkAttachmentDescription attachment{};
+  attachment.format = depthFormat_; attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+  attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  attachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+  VkAttachmentReference depthRef{0, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+  VkSubpassDescription subpass{}; subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+  subpass.pDepthStencilAttachment = &depthRef;
+  std::array<VkSubpassDependency, 2> dependencies{};
+  dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL; dependencies[0].dstSubpass = 0;
+  dependencies[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  dependencies[0].dstStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+  dependencies[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  dependencies[0].dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  dependencies[1].srcSubpass = 0; dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+  dependencies[1].srcStageMask = VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+  dependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  dependencies[1].srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+  info.attachmentCount = 1; info.pAttachments = &attachment; info.subpassCount = 1; info.pSubpasses = &subpass;
+  info.dependencyCount = static_cast<std::uint32_t>(dependencies.size()); info.pDependencies = dependencies.data();
+  return checkVk(vkCreateRenderPass(device_, &info, nullptr, &shadowRenderPass_), "vkCreateRenderPass(shadow)");
+}
+
+bool VulkanContext::createShadowFramebuffer() {
+  VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+  info.renderPass = shadowRenderPass_; info.attachmentCount = 1; info.pAttachments = &shadowImageView_;
+  info.width = shadowExtent_.width; info.height = shadowExtent_.height; info.layers = 1;
+  return checkVk(vkCreateFramebuffer(device_, &info, nullptr, &shadowFramebuffer_), "vkCreateFramebuffer(shadow)");
+}
+
+bool VulkanContext::createShadowPipeline() {
+  std::vector<std::uint32_t> code;
+  if (!loadShader(executableDirectory() / L"shaders" / L"shadow.vert.spv", code)) return false;
+  const VkShaderModule module = createShaderModule(device_, code);
+  if (module == VK_NULL_HANDLE) return false;
+  VkPipelineShaderStageCreateInfo stage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+  stage.stage = VK_SHADER_STAGE_VERTEX_BIT; stage.module = module; stage.pName = "main";
+  VkVertexInputBindingDescription binding{0, static_cast<std::uint32_t>(sizeof(Vertex)), VK_VERTEX_INPUT_RATE_VERTEX};
+  VkVertexInputAttributeDescription attribute{0, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<std::uint32_t>(offsetof(Vertex, position))};
+  VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+  vertexInput.vertexBindingDescriptionCount = 1; vertexInput.pVertexBindingDescriptions = &binding;
+  vertexInput.vertexAttributeDescriptionCount = 1; vertexInput.pVertexAttributeDescriptions = &attribute;
+  VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+  assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+  VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+  viewport.viewportCount = 1; viewport.scissorCount = 1;
+  VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+  raster.polygonMode = VK_POLYGON_MODE_FILL; raster.cullMode = VK_CULL_MODE_NONE;
+  raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; raster.depthBiasEnable = VK_TRUE;
+  raster.depthBiasConstantFactor = 1.25F; raster.depthBiasSlopeFactor = 1.75F; raster.lineWidth = 1.0F;
+  VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+  ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+  VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+  depth.depthTestEnable = VK_TRUE; depth.depthWriteEnable = VK_TRUE; depth.depthCompareOp = VK_COMPARE_OP_LESS;
+  VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+  const std::array dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+  VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+  dynamic.dynamicStateCount = static_cast<std::uint32_t>(dynamicStates.size()); dynamic.pDynamicStates = dynamicStates.data();
+  VkPushConstantRange push{}; push.stageFlags = VK_SHADER_STAGE_VERTEX_BIT; push.size = sizeof(glm::mat4);
+  VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+  layout.pushConstantRangeCount = 1; layout.pPushConstantRanges = &push;
+  bool ok = checkVk(vkCreatePipelineLayout(device_, &layout, nullptr, &shadowPipelineLayout_), "vkCreatePipelineLayout(shadow)");
+  if (ok) {
+    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    info.stageCount = 1; info.pStages = &stage; info.pVertexInputState = &vertexInput;
+    info.pInputAssemblyState = &assembly; info.pViewportState = &viewport; info.pRasterizationState = &raster;
+    info.pMultisampleState = &ms; info.pDepthStencilState = &depth; info.pColorBlendState = &blend;
+    info.pDynamicState = &dynamic; info.layout = shadowPipelineLayout_; info.renderPass = shadowRenderPass_;
+    ok = checkVk(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &shadowPipeline_),
+                 "vkCreateGraphicsPipelines(shadow)");
+  }
+  vkDestroyShaderModule(device_, module, nullptr);
+  return ok;
+}
+
+bool VulkanContext::createRenderPass() {
+  std::array<VkAttachmentDescription, 2> sceneAttachments{};
+  sceneAttachments[0].format = hdrFormat_; sceneAttachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
+  sceneAttachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; sceneAttachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  sceneAttachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; sceneAttachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  sceneAttachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  sceneAttachments[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  sceneAttachments[1].format = depthFormat_; sceneAttachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
+  sceneAttachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; sceneAttachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  sceneAttachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; sceneAttachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  sceneAttachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  sceneAttachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  VkAttachmentReference colorRef{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+  VkAttachmentReference depthRef{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+  VkSubpassDescription sceneSubpass{}; sceneSubpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+  sceneSubpass.colorAttachmentCount = 1; sceneSubpass.pColorAttachments = &colorRef; sceneSubpass.pDepthStencilAttachment = &depthRef;
+  std::array<VkSubpassDependency, 2> sceneDeps{};
+  sceneDeps[0].srcSubpass = VK_SUBPASS_EXTERNAL; sceneDeps[0].dstSubpass = 0;
+  sceneDeps[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+  sceneDeps[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+  sceneDeps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  sceneDeps[1].srcSubpass = 0; sceneDeps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+  sceneDeps[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  sceneDeps[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  sceneDeps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT; sceneDeps[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  VkRenderPassCreateInfo sceneInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+  sceneInfo.attachmentCount = static_cast<std::uint32_t>(sceneAttachments.size()); sceneInfo.pAttachments = sceneAttachments.data();
+  sceneInfo.subpassCount = 1; sceneInfo.pSubpasses = &sceneSubpass;
+  sceneInfo.dependencyCount = static_cast<std::uint32_t>(sceneDeps.size()); sceneInfo.pDependencies = sceneDeps.data();
+  if (!checkVk(vkCreateRenderPass(device_, &sceneInfo, nullptr, &sceneRenderPass_), "vkCreateRenderPass(HDR scene)")) return false;
+
+  VkAttachmentDescription presentAttachment{};
+  presentAttachment.format = swapchainImageFormat_; presentAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+  presentAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; presentAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  presentAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; presentAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  presentAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED; presentAttachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+  VkAttachmentReference presentRef{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+  VkSubpassDescription presentSubpass{}; presentSubpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+  presentSubpass.colorAttachmentCount = 1; presentSubpass.pColorAttachments = &presentRef;
+  VkSubpassDependency presentDep{}; presentDep.srcSubpass = VK_SUBPASS_EXTERNAL; presentDep.dstSubpass = 0;
+  presentDep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  presentDep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  presentDep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  VkRenderPassCreateInfo presentInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+  presentInfo.attachmentCount = 1; presentInfo.pAttachments = &presentAttachment;
+  presentInfo.subpassCount = 1; presentInfo.pSubpasses = &presentSubpass;
+  presentInfo.dependencyCount = 1; presentInfo.pDependencies = &presentDep;
+  return checkVk(vkCreateRenderPass(device_, &presentInfo, nullptr, &renderPass_), "vkCreateRenderPass(presentation)");
+}
+
+bool VulkanContext::loadShader(bool VulkanContext::loadShader(const std::filesystem::path& path, std::vector<std::uint32_t>& code) const {
   std::ifstream file(path, std::ios::ate | std::ios::binary);
   if (!file.is_open()) {
     std::cerr << "Could not open shader bytecode: " << path.string() << '\n';
@@ -1141,7 +1384,7 @@ bool VulkanContext::createGraphicsPipeline() {
     pipelineInfo.pColorBlendState = &blending;
     pipelineInfo.pDynamicState = &dynamic;
     pipelineInfo.layout = pipelineLayout_;
-    pipelineInfo.renderPass = renderPass_;
+    pipelineInfo.renderPass = sceneRenderPass_;
     pipelineInfo.subpass = 0;
     success = checkVk(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipelineInfo,
                                                  nullptr, &graphicsPipeline_),
@@ -1156,21 +1399,30 @@ bool VulkanContext::createGraphicsPipeline() {
 bool VulkanContext::createFramebuffers() {
   swapchainFramebuffers_.resize(swapchainImageViews_.size(), VK_NULL_HANDLE);
   for (std::size_t i = 0; i < swapchainImageViews_.size(); ++i) {
-    const std::array attachments{swapchainImageViews_[i], depthImageViews_[i]};
     VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-    info.renderPass = renderPass_;
-    info.attachmentCount = static_cast<std::uint32_t>(attachments.size());
-    info.pAttachments = attachments.data();
-    info.width = swapchainExtent_.width;
-    info.height = swapchainExtent_.height;
-    info.layers = 1;
+    info.renderPass = renderPass_; info.attachmentCount = 1; info.pAttachments = &swapchainImageViews_[i];
+    info.width = swapchainExtent_.width; info.height = swapchainExtent_.height; info.layers = 1;
     if (!checkVk(vkCreateFramebuffer(device_, &info, nullptr, &swapchainFramebuffers_[i]),
-                 "vkCreateFramebuffer")) return false;
+                 "vkCreateFramebuffer(presentation)")) return false;
   }
   return true;
 }
 
-bool VulkanContext::createCommandPool() {
+bool VulkanContext::createSceneFramebuffers() {
+  sceneFramebuffers_.resize(hdrImageViews_.size(), VK_NULL_HANDLE);
+  for (std::size_t i = 0; i < hdrImageViews_.size(); ++i) {
+    const std::array attachments{hdrImageViews_[i], depthImageViews_[i]};
+    VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    info.renderPass = sceneRenderPass_; info.attachmentCount = static_cast<std::uint32_t>(attachments.size());
+    info.pAttachments = attachments.data(); info.width = swapchainExtent_.width;
+    info.height = swapchainExtent_.height; info.layers = 1;
+    if (!checkVk(vkCreateFramebuffer(device_, &info, nullptr, &sceneFramebuffers_[i]),
+                 "vkCreateFramebuffer(HDR scene)")) return false;
+  }
+  return true;
+}
+
+bool VulkanContext::createCommandPool() {bool VulkanContext::createCommandPool() {
   VkCommandPoolCreateInfo info{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
   info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   info.queueFamilyIndex = graphicsFamily_;
