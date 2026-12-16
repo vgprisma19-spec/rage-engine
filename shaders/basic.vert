@@ -7,6 +7,7 @@ layout(location = 2) in vec3 inNormal;
 layout(location = 0) out vec3 vertexColor;
 layout(location = 1) out vec3 worldNormal;
 layout(location = 2) out vec3 worldPosition;
+layout(location = 3) out vec4 shadowPosition;
 
 layout(set = 0, binding = 0, std140) uniform DrawData {
   mat4 model;
@@ -16,6 +17,7 @@ layout(set = 0, binding = 0, std140) uniform DrawData {
   vec4 lightDirectionIntensity;
   vec4 lightColor;
   vec4 cameraPosition;
+  mat4 lightViewProjection;
 } drawData;
 
 layout(push_constant) uniform TransformBlock {
@@ -28,4 +30,5 @@ void main() {
   vertexColor = inColor;
   worldNormal = normalize(transpose(inverse(mat3(drawData.model))) * inNormal);
   worldPosition = world.xyz;
+  shadowPosition = drawData.lightViewProjection * world;
 }
