@@ -58,6 +58,7 @@ private:
   std::uint64_t gizmoStartEntityId_{0};
   glm::vec3 gizmoStartPosition_{0.0F};
   glm::vec3 gizmoStartWorldPosition_{0.0F};
+  glm::vec3 gizmoLocalCenter_{0.0F};
   glm::vec3 gizmoStartRotation_{0.0F};
   glm::vec3 gizmoStartScale_{1.0F};
   glm::vec3 gizmoWorldAxis_{0.0F};

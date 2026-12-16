@@ -86,6 +86,17 @@ glm::vec3 worldDeltaToParentLocal(const Scene& scene, const Entity& entity,
   return glm::inverse(parentBasis) * worldDelta;
 }
 
+void preserveGeometryPivot(Scene& scene, Entity& entity,
+                           const glm::vec3& localPivot,
+                           const glm::vec3& desiredWorldPivot) {
+  const glm::vec3 currentWorldPivot =
+    glm::vec3(scene.worldMatrix(entity.id) * glm::vec4(localPivot, 1.0F));
+  const glm::vec3 correction = desiredWorldPivot - currentWorldPivot;
+  if (glm::dot(correction, correction) > 1.0e-10F) {
+    entity.transform.position += worldDeltaToParentLocal(scene, entity, correction);
+  }
+}
+
 ImU32 axisColor(int index, bool highlighted) {
   if (highlighted) return IM_COL32(255, 235, 130, 255);
   if (index == 0) return IM_COL32(240, 75, 70, 255);
@@ -99,13 +110,63 @@ bool projectToScreen(const glm::mat4& viewProjection,
                      const ImVec2& viewportSize,
                      ImVec2& screenPosition) {
   const glm::vec4 clip = viewProjection * glm::vec4(worldPosition, 1.0F);
-  if (clip.w <= 0.0001F) return false;
+  if (!std::isfinite(clip.w) || clip.w <= 0.0001F) return false;
 
   const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-  if (ndc.z < 0.0F || ndc.z > 1.0F) return false;
+  if (!std::isfinite(ndc.x) || !std::isfinite(ndc.y) || !std::isfinite(ndc.z) ||
+      ndc.z < 0.0F || ndc.z > 1.0F) return false;
 
   screenPosition.x = viewportPosition.x + (ndc.x * 0.5F + 0.5F) * viewportSize.x;
   screenPosition.y = viewportPosition.y + (ndc.y * 0.5F + 0.5F) * viewportSize.y;
+  return true;
+}
+
+// Clip selection lines against Vulkan's homogeneous clip volume before dividing by w.
+// This keeps the yellow bounds stable when the camera approaches or crosses the near plane.
+bool projectClippedSegment(const glm::mat4& viewProjection,
+                           const glm::vec3& worldA, const glm::vec3& worldB,
+                           const ImVec2& viewportPosition, const ImVec2& viewportSize,
+                           ImVec2& screenA, ImVec2& screenB) {
+  const glm::vec4 a = viewProjection * glm::vec4(worldA, 1.0F);
+  const glm::vec4 b = viewProjection * glm::vec4(worldB, 1.0F);
+  if (!std::isfinite(a.w) || !std::isfinite(b.w)) return false;
+  const auto planeDistance = [](const glm::vec4& p, int plane) {
+    switch (plane) {
+      case 0: return p.w + p.x;
+      case 1: return p.w - p.x;
+      case 2: return p.w + p.y;
+      case 3: return p.w - p.y;
+      case 4: return p.z;
+      case 5: return p.w - p.z;
+      default: return p.w - 0.0001F;
+    }
+  };
+  float tEnter = 0.0F;
+  float tExit = 1.0F;
+  for (int plane = 0; plane < 7; ++plane) {
+    const float da = planeDistance(a, plane);
+    const float db = planeDistance(b, plane);
+    if (!std::isfinite(da) || !std::isfinite(db) || (da < 0.0F && db < 0.0F)) return false;
+    if (da < 0.0F || db < 0.0F) {
+      const float denominator = da - db;
+      if (std::abs(denominator) < 1.0e-8F) return false;
+      const float t = std::clamp(da / denominator, 0.0F, 1.0F);
+      if (da < 0.0F) tEnter = std::max(tEnter, t);
+      else tExit = std::min(tExit, t);
+      if (tEnter > tExit) return false;
+    }
+  }
+  const glm::vec4 clippedA = glm::mix(a, b, tEnter);
+  const glm::vec4 clippedB = glm::mix(a, b, tExit);
+  if (clippedA.w <= 0.0001F || clippedB.w <= 0.0001F) return false;
+  const glm::vec3 ndcA = glm::vec3(clippedA) / clippedA.w;
+  const glm::vec3 ndcB = glm::vec3(clippedB) / clippedB.w;
+  if (!std::isfinite(ndcA.x) || !std::isfinite(ndcA.y) ||
+      !std::isfinite(ndcB.x) || !std::isfinite(ndcB.y)) return false;
+  screenA = {viewportPosition.x + (ndcA.x * 0.5F + 0.5F) * viewportSize.x,
+             viewportPosition.y + (ndcA.y * 0.5F + 0.5F) * viewportSize.y};
+  screenB = {viewportPosition.x + (ndcB.x * 0.5F + 0.5F) * viewportSize.x,
+             viewportPosition.y + (ndcB.y * 0.5F + 0.5F) * viewportSize.y};
   return true;
 }
 
@@ -1026,6 +1087,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
         deltaDegrees = std::round(deltaDegrees / rotationSnapStep_) * rotationSnapStep_;
       }
       selected->transform.rotation[axisIndex] = gizmoStartRotation_[axisIndex] + deltaDegrees;
+      preserveGeometryPivot(scene, *selected, gizmoLocalCenter_, gizmoStartWorldPosition_);
     } else if (gizmoDragPlane_ != GizmoPlane::None) {
       glm::vec3 currentHit{0.0F};
       if (intersectMouseRayPlane(camera, viewportAspect_, mouse, viewportPosition,
@@ -1052,6 +1114,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
             std::max(0.001F, gizmoStartScale_[gizmoPlaneAxisA_] + scaleA);
           selected->transform.scale[gizmoPlaneAxisB_] =
             std::max(0.001F, gizmoStartScale_[gizmoPlaneAxisB_] + scaleB);
+          preserveGeometryPivot(scene, *selected, gizmoLocalCenter_, gizmoStartWorldPosition_);
         }
       }
     } else {
@@ -1068,6 +1131,7 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
         if (snapEnabled_) scaleDelta = std::round(scaleDelta / scaleSnapStep_) * scaleSnapStep_;
         selected->transform.scale[axisIndex] =
           std::max(0.001F, gizmoStartScale_[axisIndex] + scaleDelta);
+        preserveGeometryPivot(scene, *selected, gizmoLocalCenter_, gizmoStartWorldPosition_);
       }
     }
   }
@@ -1098,7 +1162,14 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   };
   std::array<PlaneVisual, 3> planeVisuals{};
   float gizmoWorldLength = 1.0F;
-  const glm::vec3 gizmoWorldPosition = selected ? scene.worldPosition(selected->id) : glm::vec3(0.0F);
+  glm::vec3 selectedLocalCenter{0.0F};
+  if (selected && selected->meshRenderer && selected->meshRenderer->geometry) {
+    const auto& geometry = *selected->meshRenderer->geometry;
+    selectedLocalCenter = (geometry.boundsMin + geometry.boundsMax) * 0.5F;
+  }
+  const glm::vec3 gizmoWorldPosition = selected
+    ? glm::vec3(scene.worldMatrix(selected->id) * glm::vec4(selectedLocalCenter, 1.0F))
+    : glm::vec3(0.0F);
   const bool hasGizmo = selected && selected->meshRenderer && selected->visible &&
     projectToScreen(viewProjection, gizmoWorldPosition,
                     viewportPosition, viewportSize, gizmoCenter);
@@ -1120,29 +1191,27 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
     const glm::vec3 boundsMin = selected->meshRenderer && selected->meshRenderer->geometry ? selected->meshRenderer->geometry->boundsMin : glm::vec3(-1.0F);
     const glm::vec3 boundsMax = selected->meshRenderer && selected->meshRenderer->geometry ? selected->meshRenderer->geometry->boundsMax : glm::vec3(1.0F);
     const glm::mat4 model = scene.worldMatrix(selected->id);
-    std::array<ImVec2, 8> corners{};
-    std::array<bool, 8> cornerVisible{};
+    std::array<glm::vec3, 8> worldCorners{};
     for (int corner = 0; corner < 8; ++corner) {
       const glm::vec3 local{
         (corner & 1) ? boundsMax.x : boundsMin.x,
         (corner & 2) ? boundsMax.y : boundsMin.y,
         (corner & 4) ? boundsMax.z : boundsMin.z
       };
-      const glm::vec3 world = glm::vec3(model * glm::vec4(local, 1.0F));
-      cornerVisible[static_cast<std::size_t>(corner)] =
-        projectToScreen(viewProjection, world, viewportPosition, viewportSize,
-                        corners[static_cast<std::size_t>(corner)]);
+      worldCorners[static_cast<std::size_t>(corner)] =
+        glm::vec3(model * glm::vec4(local, 1.0F));
     }
     constexpr std::array<std::array<int, 2>, 12> edges{{
       {{0,1}},{{0,2}},{{0,4}},{{1,3}},{{1,5}},{{2,3}},
       {{2,6}},{{3,7}},{{4,5}},{{4,6}},{{5,7}},{{6,7}}
     }};
     for (const auto& edge : edges) {
-      if (cornerVisible[static_cast<std::size_t>(edge[0])] &&
-          cornerVisible[static_cast<std::size_t>(edge[1])]) {
-        drawList->AddLine(corners[static_cast<std::size_t>(edge[0])],
-                          corners[static_cast<std::size_t>(edge[1])],
-                          IM_COL32(245, 225, 130, 230), 2.0F);
+      ImVec2 clippedA{}, clippedB{};
+      if (projectClippedSegment(viewProjection,
+            worldCorners[static_cast<std::size_t>(edge[0])],
+            worldCorners[static_cast<std::size_t>(edge[1])],
+            viewportPosition, viewportSize, clippedA, clippedB)) {
+        drawList->AddLine(clippedA, clippedB, IM_COL32(245, 225, 130, 230), 2.0F);
       }
     }
 
@@ -1301,7 +1370,8 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
       gizmoBeforeSnapshot_ = scene.snapshot();
       gizmoStartMouse_ = {mouse.x, mouse.y};
       gizmoStartPosition_ = selected->transform.position;
-      gizmoStartWorldPosition_ = scene.worldPosition(selected->id);
+      gizmoLocalCenter_ = selectedLocalCenter;
+      gizmoStartWorldPosition_ = gizmoWorldPosition;
       gizmoStartRotation_ = selected->transform.rotation;
       gizmoStartScale_ = selected->transform.scale;
 
@@ -1363,6 +1433,8 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
                     IM_COL32(195, 185, 220, 215),
                     "WASD FLY | E/Q UP-DOWN | RMB LOOK | MMB ORBIT | SHIFT+MMB PAN | SHIFT BOOST | CTRL PRECISE | F FOCUS | WHEEL ZOOM");
 
+  viewportHovered_ = ImGui::IsWindowHovered() &&
+    !ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive();
   drawList->PopClipRect();
   ImGui::End();
   ImGui::PopStyleColor();

@@ -1,4 +1,4 @@
-# RAGE Engine — PC Edition 0.14 (HDR Image-Based Lighting)
+# RAGE Engine — PC Edition 0.15 (Viewport and Gizmo Stability)
 
 RAGE is an independent native Windows game-engine project inspired by the ambition of large open-world rendering technology. Its PC runtime and editor are being designed around C++20 and Vulkan. The goal is a scalable high-realism renderer, not a mobile renderer stretched to a desktop window.
 
@@ -13,6 +13,10 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Inspector controls for entity identity, local transform, visibility and component properties, including base color, metallic, roughness, AO, emissive and texture references.
 - Content Browser categories for Textures, Models, Scripts, Presets and HDR Environment maps.
 - HDR Environment import copies a selected Radiance .hdr/.rgbe file to Assets/Environment/default.hdr; the renderer detects file changes and rebuilds IBL maps.
+- Viewport zoom clamps mouse/trackpad spikes; camera F-focus frames the selected mesh's transformed bounds.
+- Camera wheel input is disabled while the pointer is over viewport toolbar controls or active ImGui widgets.
+- Manipulator pivots use the mesh bounds centre; rotate/scale preserve that centre for imported meshes with off-centre source origins.
+- Selection-box edges are clipped in Vulkan homogeneous clip space before perspective division to prevent detached yellow segments near camera clipping planes.
 - Versioned .ragescene scene save/load (format v6, including layered material properties and Rigid Body data; formats v1–v5 remain supported).
 - Data-driven Render Graph that validates resource dependencies and schedules frame passes.
 - Per-entity, per-frame Vulkan uniform descriptors for material and lighting data.
@@ -50,13 +54,15 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 
 ## Viewport controls
 
+Camera wheel input is bounded; scrolling over the viewport toolbar or an active widget does not zoom the scene.
+
 - **W / A / S / D:** free-fly forward, left, backward and right while the pointer is over the Scene Viewport.
 - **E / Q:** fly vertically up / down.
 - **Hold right mouse button + move mouse:** look around in free-fly mode; release right mouse to return the cursor.
 - **Middle mouse drag:** orbit around the current focus point.
 - **Shift + middle mouse drag:** pan the camera and focus point together.
 - **Mouse wheel:** zoom toward or away from the focus point; while right mouse is held, it dollies the free camera.
-- **F:** focus the selected entity, using its world position (including its parents).
+- **F:** frame the selected mesh using its transformed bounds centre and size (including parent transforms).
 - **Left Shift:** accelerate free-fly movement (3×) when the middle mouse button is not held.
 - **Left Ctrl:** precision movement (0.25×) when the middle mouse button is not held.
 - Keyboard flight is enabled while the Scene Viewport is hovered; click the viewport before using WASD.

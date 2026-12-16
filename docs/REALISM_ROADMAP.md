@@ -83,6 +83,14 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Content Browser imports an HDR file to Assets/Environment/default.hdr; renderer notices timestamp changes and rebuilds the IBL resources.
 - Neutral initialized environment resources keep scenes rendering normally when no HDR environment is assigned.
 
+### Implemented in RAGE PC 0.15 — viewport and gizmo stability
+- Camera F-focus frames the selected object's world-space bounds, including scaled and imported geometry.
+- Wheel input is clamped per frame and camera zoom has explicit lower/upper bounds.
+- Wheel navigation is disabled while hovering viewport toolbar controls or active widgets.
+- Selection gizmo pivots use the transformed mesh bounds centre.
+- Rotate and scale preserve that pivot in world space, including meshes whose OBJ origin is offset.
+- Selection-box edges are clipped against Vulkan's homogeneous clip volume before perspective division.
+
 ### Remaining
 - Material-map mip-chain generation, anisotropic filtering and material texture hot-reload.
 - Async HDR decoding/convolution and GPU upload so environment changes do not stall the render loop.
