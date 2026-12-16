@@ -50,12 +50,19 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 
 ## Milestone 1.1 — High-realism rendering
 
+### Implemented in RAGE PC 0.10
+- Per-swapchain-image floating-point HDR scene targets with a supported R16F/R32F format choice.
+- Dedicated scene and presentation render passes, with a fullscreen ACES fitted tone-mapping pass.
+- One camera-centered directional shadow map (2048×2048), a depth-only shadow pipeline and manual 3×3 PCF filtering in PBR/Toon.
+- Editor UI is rendered after the scene tone-mapping pass.
+
+### Remaining
 - Metallic-roughness PBR material model.
 - Tangent space, normal maps, roughness/metallic/ambient-occlusion and emissive maps.
-- HDR rendering, exposure control, tone mapping and color management.
+- Automatic/manual exposure controls, temporal exposure adaptation and broader color management; the initial HDR target and ACES fitted tone mapper are implemented.
 - Image-based lighting using environment maps and prefiltered specular data.
 - Directional, point and spot lights.
-- Cascaded directional shadow maps and filtered local-light shadows.
+- Cascaded directional shadow maps, stabilized shadow frusta, configurable map resolution and filtered point/spot-light shadows; current implementation has one camera-centered 2048×2048 directional map with 3×3 PCF.
 - Reflection pipeline: start with robust screen-space/planar options and add hardware ray tracing only as an optional feature tier.
 - Temporal anti-aliasing and selected post-processing with quality settings.
 
@@ -101,4 +108,4 @@ The open-world requirements belong to systems that consume the scene and asset a
 - **Vehicle physics:** a dedicated physics layer for suspension, tire forces, traction, collision shapes and vehicle-specific constraints, independently testable from rendering.
 - **Combat and wanted response:** gameplay modules for perception, cover queries, factions, ballistic simulation and police response state machines.
 - **Missions/economy/persistence:** data-driven quest graphs, inventories, world-state save data and transactional save versioning.
-These are roadmap systems, not implemented in the current 0.9 renderer milestone.
+These are roadmap systems, not implemented in the current 0.10 renderer milestone.
