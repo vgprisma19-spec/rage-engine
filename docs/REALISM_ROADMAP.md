@@ -65,7 +65,6 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 
 ### Remaining
 - GPU texture loading/sampling for base color, tangent-space normal, metallic-roughness, AO and emissive maps.
-- Metallic-roughness PBR material model.
 - Tangent space, normal maps, roughness/metallic/ambient-occlusion and emissive maps.
 - Automatic exposure, temporal exposure adaptation and broader color management; manual EV exposure and ACES are implemented.
 - Image-based lighting using environment maps and prefiltered specular data (irradiance + prefiltered specular + BRDF LUT).
