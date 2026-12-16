@@ -1322,7 +1322,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
     "Editor Overlay",
     {{"sceneColor", RenderResourceAccess::ReadWrite}},
     {"Opaque Geometry"},
-    [commandBuffer]() {
+    [this, commandBuffer]() {
       if (imguiVulkanInitialized_) {
         ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
       }
@@ -1602,6 +1602,7 @@ void VulkanContext::shutdown() {
     vkDeviceWaitIdle(device_);
     shutdownEditorUi();
     destroyImportedMeshBuffers();
+    destroyAllDrawUniformResources();
     cleanupSwapchain();
 
     if (vertexBuffer_ != VK_NULL_HANDLE) vkDestroyBuffer(device_, vertexBuffer_, nullptr);
@@ -1632,6 +1633,14 @@ void VulkanContext::shutdown() {
     if (imguiDescriptorPool_ != VK_NULL_HANDLE) {
       vkDestroyDescriptorPool(device_, imguiDescriptorPool_, nullptr);
       imguiDescriptorPool_ = VK_NULL_HANDLE;
+    }
+    if (drawDescriptorPool_ != VK_NULL_HANDLE) {
+      vkDestroyDescriptorPool(device_, drawDescriptorPool_, nullptr);
+      drawDescriptorPool_ = VK_NULL_HANDLE;
+    }
+    if (drawDescriptorSetLayout_ != VK_NULL_HANDLE) {
+      vkDestroyDescriptorSetLayout(device_, drawDescriptorSetLayout_, nullptr);
+      drawDescriptorSetLayout_ = VK_NULL_HANDLE;
     }
     vkDestroyDevice(device_, nullptr);
     device_ = VK_NULL_HANDLE;
