@@ -48,11 +48,11 @@ void testEcsAndUi() {
   const auto entity = registry.create();
   registry.emplace<TestPosition>(entity, TestPosition{42});
   registry.emplace<int>(entity, 9);
-  assert(registry.has<TestPosition>(entity));
-  assert(registry.get<TestPosition>(entity)->x == 42);
-  assert(registry.view<TestPosition, int>().size() == 1);
-  assert(registry.destroy(entity));
-  assert(registry.view<TestPosition>().empty());
+  CHECK(registry.has<TestPosition>(entity));
+  CHECK(registry.get<TestPosition>(entity)->x == 42);
+  CHECK(registry.view<TestPosition, int>().size() == 1);
+  CHECK(registry.destroy(entity));
+  CHECK(registry.view<TestPosition>().empty());
 
   rage::UiCanvas canvas;
   auto& panel = canvas.create(rage::UiElementType::Panel, "HUD");
@@ -62,11 +62,11 @@ void testEcsAndUi() {
   button.size = {80.0F, 30.0F};
   const auto panelId = panel.id;
   const auto buttonId = button.id;
-  assert(canvas.setParent(buttonId, panelId));
-  assert(canvas.hitTest({20.0F, 30.0F}) == buttonId);
-  assert(!canvas.setParent(panelId, buttonId));
-  assert(canvas.remove(panelId));
-  assert(canvas.elements().empty());
+  CHECK(canvas.setParent(buttonId, panelId));
+  CHECK(canvas.hitTest({20.0F, 30.0F}) == buttonId);
+  CHECK(!canvas.setParent(panelId, buttonId));
+  CHECK(canvas.remove(panelId));
+  CHECK(canvas.elements().empty());
 }
 
 void testAssetCooker() {
@@ -81,27 +81,27 @@ void testAssetCooker() {
   rage::AssetCooker cooker;
   rage::CookedAsset result;
   std::string error;
-  assert(cooker.cookFile(source, output, "models/test.bin", result, &error));
-  assert(std::filesystem::exists(result.destination));
-  assert(result.sizeBytes == 10);
-  assert(!cooker.cookFile(source, output, "../escape.bin", result, &error));
+  CHECK(cooker.cookFile(source, output, "models/test.bin", result, &error));
+  CHECK(std::filesystem::exists(result.destination));
+  CHECK(result.sizeBytes == 10);
+  CHECK(!cooker.cookFile(source, output, "../escape.bin", result, &error));
   std::filesystem::remove_all(root);
 }
 
 void testFrameClock() {
   rage::FrameClock clock;
   const float delta = clock.tick();
-  assert(delta >= 0.0F && delta <= 0.25F);
-  assert(clock.frameCount() == 1);
-  assert(clock.elapsedSeconds() >= 0.0);
+  CHECK(delta >= 0.0F && delta <= 0.25F);
+  CHECK(clock.frameCount() == 1);
+  CHECK(clock.elapsedSeconds() >= 0.0);
 }
 
 void testJobSystem() {
   rage::JobSystem jobs(2);
   auto first = jobs.submit([](int a, int b) { return a + b; }, 19, 23);
   auto second = jobs.submit([]() { return 7 * 6; });
-  assert(first.get() == 42);
-  assert(second.get() == 42);
+  CHECK(first.get() == 42);
+  CHECK(second.get() == 42);
   jobs.waitIdle();
 }
 
@@ -115,13 +115,13 @@ void testResourceManager() {
   rage::ResourceManager resources;
   std::string error;
   const auto loaded = resources.loadBinary(path, &error);
-  assert(loaded && error.empty());
-  assert(loaded->size() == 4);
+  CHECK(loaded && error.empty());
+  CHECK(loaded->size() == 4);
   const auto cached = resources.loadBinary(path, &error);
-  assert(cached == loaded);
-  assert(resources.statistics().resourceCount == 1);
-  assert(resources.release(path));
-  assert(resources.statistics().resourceCount == 0);
+  CHECK(cached == loaded);
+  CHECK(resources.statistics().resourceCount == 1);
+  CHECK(resources.release(path));
+  CHECK(resources.statistics().resourceCount == 0);
   std::filesystem::remove(path);
 }
 
@@ -131,15 +131,15 @@ void testPhysics() {
   body.position = {0.0F, 3.0F, 0.0F};
   body.radius = 0.5F;
   const auto handle = physics.createSphere(body);
-  assert(handle);
+  CHECK(handle);
   physics.step(0.5F);
   const auto* simulated = physics.body(handle);
-  assert(simulated && simulated->position.y >= 0.49F);
+  CHECK(simulated && simulated->position.y >= 0.49F);
 
   const auto hit = physics.raycast({0.0F, 5.0F, 0.0F}, {0.0F, -1.0F, 0.0F}, 10.0F);
-  assert(hit && hit->body.id == handle.id);
-  assert(physics.destroyBody(handle));
-  assert(physics.bodyCount() == 0);
+  CHECK(hit && hit->body.id == handle.id);
+  CHECK(physics.destroyBody(handle));
+  CHECK(physics.bodyCount() == 0);
 }
 
 void testAnimation() {
@@ -159,10 +159,10 @@ void testAnimation() {
   rage::TransformComponent transform;
   rage::AnimationSystem animation;
   animation.update(player, transform, 0.5F);
-  assert(std::abs(transform.position.x - 5.0F) < 0.001F);
+  CHECK(std::abs(transform.position.x - 5.0F) < 0.001F);
   animation.update(player, transform, 1.0F);
-  assert(!player.playing);
-  assert(std::abs(transform.position.x - 10.0F) < 0.001F);
+  CHECK(!player.playing);
+  CHECK(std::abs(transform.position.x - 10.0F) < 0.001F);
 }
 
 void testNavigation() {
@@ -171,22 +171,22 @@ void testNavigation() {
   const auto b = graph.addNode({1.0F, 0.0F, 0.0F});
   const auto c = graph.addNode({2.0F, 0.0F, 0.0F});
   const auto disconnected = graph.addNode({10.0F, 0.0F, 0.0F});
-  assert(graph.connect(a, b));
-  assert(graph.connect(b, c));
+  CHECK(graph.connect(a, b));
+  CHECK(graph.connect(b, c));
   const auto path = graph.findPath(a, c);
-  assert(path.size() == 3 && path.front() == a && path.back() == c);
-  assert(graph.findPath(a, disconnected).empty());
+  CHECK(path.size() == 3 && path.front() == a && path.back() == c);
+  CHECK(graph.findPath(a, disconnected).empty());
 }
 
 void testScripts() {
   rage::ScriptSystem scripts;
   int updates = 0;
-  assert(scripts.attach(10, "Test Behaviour", std::make_unique<CountingScript>(updates)));
+  CHECK(scripts.attach(10, "Test Behaviour", std::make_unique<CountingScript>(updates)));
   scripts.update(1.0F / 60.0F);
-  assert(updates == 1);
-  assert(scripts.status(10) && scripts.status(10)->enabled);
-  assert(scripts.detach(10));
-  assert(scripts.scriptCount() == 0);
+  CHECK(updates == 1);
+  CHECK(scripts.status(10) && scripts.status(10)->enabled);
+  CHECK(scripts.detach(10));
+  CHECK(scripts.scriptCount() == 0);
 }
 
 void testLocalization() {
@@ -195,9 +195,9 @@ void testLocalization() {
   localization.addTranslation("pt-BR", "editor.save", "Salvar");
   localization.addTranslation("en", "editor.open", "Open");
   localization.setLocale("pt-BR");
-  assert(localization.translate("editor.save") == "Salvar");
-  assert(localization.translate("editor.open") == "Open");
-  assert(localization.translate("missing.key") == "missing.key");
+  CHECK(localization.translate("editor.save") == "Salvar");
+  CHECK(localization.translate("editor.open") == "Open");
+  CHECK(localization.translate("missing.key") == "missing.key");
 }
 
 void testReplayAndProfiler() {
@@ -211,15 +211,15 @@ void testReplayAndProfiler() {
   replay.stopRecording();
   replay.beginPlayback();
   const auto* played = replay.next();
-  assert(played && played->frameIndex == 12 && played->keys[GLFW_KEY_W] == 1);
-  assert(replay.next() == nullptr);
+  CHECK(played && played->frameIndex == 12 && played->keys[GLFW_KEY_W] == 1);
+  CHECK(replay.next() == nullptr);
 
   rage::Profiler profiler;
   {
     rage::ScopedProfileSample sample(profiler, "test.scope");
   }
   const auto samples = profiler.snapshot();
-  assert(samples.size() == 1 && samples.front().calls == 1);
+  CHECK(samples.size() == 1 && samples.front().calls == 1);
 }
 
 } // namespace
