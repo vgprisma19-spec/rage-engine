@@ -82,6 +82,9 @@ ObjFaceVertex parseObjFaceVertex(const std::string& token,
   if (secondSlash != std::string::npos) normalToken = token.substr(secondSlash + 1);
   ObjFaceVertex result;
   result.position = resolveObjIndex(positionToken, positionCount, "position");
+  if (result.position < 0) {
+    throw std::runtime_error("OBJ face vertex is missing its position index.");
+  }
   if (!texCoordToken.empty()) {
     result.texCoord = resolveObjIndex(texCoordToken, texCoordCount, "texture coordinate");
   }

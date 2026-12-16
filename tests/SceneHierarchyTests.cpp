@@ -104,6 +104,20 @@ int main() {
             "OBJ importer should generate a normalized tangent basis.");
     std::filesystem::remove(objPath);
 
+    // Invalid face position indices must fail cleanly instead of indexing outside the position array.
+    const auto invalidObjPath = std::filesystem::temp_directory_path() / "rage_obj_invalid_position_test.obj";
+    {
+      std::ofstream obj(invalidObjPath);
+      obj << "v 0 0 0\n" << "v 1 0 0\n" << "v 0 1 0\n"
+             "vt 0 0\n" << "vn 0 0 1\n"
+             "f /1/1 2/1/1 3/1/1\n";
+    }
+    rage::Scene invalidImportScene;
+    importError.clear();
+    require(!invalidImportScene.importObj(invalidObjPath, &importError) && !importError.empty(),
+            "Malformed OBJ without a position index must return a diagnostic error.");
+    std::filesystem::remove(invalidObjPath);
+
     // Verify version-6 scene serialization keeps hierarchy, layered materials and rigid-body data.
     auto& secondParent = scene.createEntity("Serialization Parent", rage::EntityKind::Empty);
     const std::uint64_t secondParentId = secondParent.id;
