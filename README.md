@@ -1,4 +1,4 @@
-# RAGE Engine — PC Edition 0.9 (Modular Rendering Foundation)
+# RAGE Engine — PC Edition 0.10 (HDR, Shadows and ACES)
 
 RAGE is an independent native Windows game-engine project inspired by the ambition of large open-world rendering technology. Its PC runtime and editor are being designed around C++20 and Vulkan. The goal is a scalable high-realism renderer, not a mobile renderer stretched to a desktop window.
 
@@ -17,6 +17,10 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Per-entity, per-frame Vulkan uniform descriptors for material and lighting data.
 - Per-material shading selection: direct-lit PBR, three-band Toon and Unlit.
 - Scene directional-light data is passed to the draw pipeline.
+- Per-swapchain-image floating-point HDR color targets (`R16G16B16A16_SFLOAT`, with an `R32G32B32A32_SFLOAT` fallback).
+- Separate HDR scene and presentation render passes; the HDR scene is sampled by a fullscreen ACES fitted tone-mapping pass.
+- Directional shadow depth pass with a 2048×2048 map, light-space transforms and manual 3×3 PCF filtering for PBR and Toon shading.
+- Editor UI is composited after tone mapping so ImGui colors are not tone-mapped with the 3D scene.
 - Free-fly, orbit, pan, focus and wheel-zoom camera navigation.
 - Scene rendering is clipped to the editor viewport's actual framebuffer rectangle.
 - Procedural 3D ground grid and colored world axes (X red, Y green, Z blue).
@@ -68,16 +72,16 @@ Keep the generated shaders folder beside RAGEEditor.exe.
 
 1. **Scene/components foundation:** Transform, Mesh Renderer, Camera and Directional Light components; parent/child transforms and versioned scene serialization.
 2. **Asset pipeline:** extend OBJ with FBX, glTF 2.0, texture and material import, caching and safe error reporting.
-3. **Render Graph and shading:** resource-backed HDR passes, shadows, outlines, transparency, compute effects and per-camera render settings.
-4. **Lighting and post-processing:** image-based lighting, global illumination, reflections, tone mapping, bloom, depth of field and color grading.
+3. **Render Graph and shading:** HDR scene targets, directional shadow pass and ACES tone mapping are now in 0.10; next add outlines, transparency, compute effects and per-camera render settings.
+4. **Lighting and post-processing:** image-based lighting, global illumination, reflections, bloom, depth of field, exposure controls and color grading.
 5. **Atmosphere and weather:** physically-based blue daytime sky, physically dark night exposure, fog controls, dynamic weather and the RAGE volumetric-cloud system.
 6. **Open-world runtime:** world-cell streaming, asynchronous asset residency, physics/vehicle simulation, AI crowds/traffic, missions, inventory and persistence.
 
 ## Honest implementation status
 
-The current forward Vulkan path now consumes per-entity material and directional-light data. PBR uses a direct-light Cook-Torrance/GGX BRDF approximation with a small ambient term; it does not yet include image-based lighting or global illumination. Toon uses three hard diffuse bands, and Unlit bypasses direct lighting. The frame Render Graph currently schedules opaque scene geometry and the editor overlay inside the existing Vulkan render pass; its resource dependency model is in place, but separate HDR/depth/compute render targets and post-processing passes are not implemented yet.
+The current forward Vulkan path now consumes per-entity material and directional-light data. PBR uses a direct-light Cook-Torrance/GGX BRDF approximation with a small ambient term; it does not yet include image-based lighting or global illumination. Toon uses three hard diffuse bands, and Unlit bypasses direct lighting. The 0.10 frame graph schedules a directional shadow pass, opaque geometry into floating-point HDR color/depth targets, ACES fullscreen tone mapping, then the editor overlay in the presentation pass. The graph still does not own a general transient-resource allocator or automatic Vulkan barrier compiler.
 
-Material texture paths are stored but texture loading/sampling is not implemented. Transparency, outlines, shadow maps, reflections, HDR tone mapping, bloom, depth of field, global illumination, sky, weather and volumetric clouds remain future renderer systems. The OBJ importer is implemented; FBX, glTF and MTL extraction are not. The component and parent/child scene foundation remains independent of visual style. Scripts, UI, Effects, Audio and Config tabs are organizational placeholders.
+Material texture paths are stored but texture loading/sampling is not implemented. The current shadow implementation is one camera-centered directional map (2048×2048) with 3×3 PCF; cascaded shadows and point/spot-light shadows remain future work. There is no automatic exposure, IBL, GI, reflections, bloom, depth of field, outlines, transparency, sky, weather or volumetric clouds yet. The OBJ importer is implemented; FBX, glTF and MTL extraction are not. The component and parent/child scene foundation remains independent of visual style. Scripts, UI, Effects, Audio and Config tabs are organizational placeholders.
 
 The mobile Phase 4.2 graphics archive is a reference for porting the atmosphere/cloud subsystem. It is not the complete old mobile editor and its Android/OpenGL ES runtime is not reused as the PC renderer.
 
