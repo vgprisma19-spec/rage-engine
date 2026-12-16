@@ -47,7 +47,7 @@ private:
  VkInstance instance_{VK_NULL_HANDLE};VkSurfaceKHR surface_{VK_NULL_HANDLE};VkPhysicalDevice physicalDevice_{VK_NULL_HANDLE};
  VkDevice device_{VK_NULL_HANDLE};VkQueue graphicsQueue_{VK_NULL_HANDLE};VkQueue presentQueue_{VK_NULL_HANDLE};
  std::uint32_t graphicsFamily_{0},presentFamily_{0};std::string deviceName_{"Not selected"};
- VkSwapchainKHR swapchain_{VK_NULL_HANDLE};VkFormat swapchainImageFormat_{VK_FORMAT_UNDEFINED};VkExtent2D swapchainExtent_{};
+ VkSwapchainKHR swapchain_{VK_NULL_HANDLE};VkFormat swapchainImageFormat_{VK_FORMAT_UNDEFINED};bool swapchainIsSrgb_{true};VkExtent2D swapchainExtent_{};
  std::vector<VkImage> swapchainImages_;std::vector<VkImageView> swapchainImageViews_;
  std::vector<VkImage> depthImages_;std::vector<VkDeviceMemory> depthImageMemories_;std::vector<VkImageView> depthImageViews_;
  VkFormat depthFormat_{VK_FORMAT_UNDEFINED};
