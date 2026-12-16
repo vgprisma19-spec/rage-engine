@@ -20,12 +20,12 @@
 #include <unordered_set>
 #include <system_error>
 #include <new>
-#include <wincodec.h>
-#include <wrl/client.h>
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
