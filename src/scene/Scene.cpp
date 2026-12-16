@@ -357,9 +357,28 @@ bool Scene::setParent(std::uint64_t childId, std::uint64_t parentId,
 std::vector<RenderInstance> Scene::renderInstances() const {
   std::vector<RenderInstance> result;
   result.reserve(entities_.size());
+
+  DirectionalLightComponent sceneLight;
+  for (const auto& entity : entities_) {
+    if (entity.visible && entity.directionalLight) {
+      sceneLight = *entity.directionalLight;
+      break;
+    }
+  }
+
   for (const auto& entity : entities_) {
     if (!entity.visible || !entity.meshRenderer) continue;
-    result.push_back({worldMatrix(entity.id), entity.id, entity.meshRenderer->geometry});
+
+    RenderInstance instance;
+    instance.model = worldMatrix(entity.id);
+    instance.entityId = entity.id;
+    instance.mesh = entity.meshRenderer->geometry;
+    instance.material = entity.material.value_or(MaterialComponent{});
+    instance.material.baseColor.r *= entity.meshRenderer->tint.r;
+    instance.material.baseColor.g *= entity.meshRenderer->tint.g;
+    instance.material.baseColor.b *= entity.meshRenderer->tint.b;
+    instance.directionalLight = sceneLight;
+    result.push_back(std::move(instance));
   }
   return result;
 }
@@ -392,7 +411,7 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
   try {
     Json root;
     root["format"] = "RAGE Scene";
-    root["version"] = 3;
+    root["version"] = 4;
     root["entities"] = Json::array();
 
     for (const auto& entity : entities_) {
@@ -407,6 +426,7 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
       }
       if (entity.material) {
         components["material"] = {
+          {"shadingModel", static_cast<int>(entity.material->shadingModel)},
           {"baseColor", toJson(entity.material->baseColor)},
           {"metallic", entity.material->metallic},
           {"roughness", entity.material->roughness},
@@ -482,7 +502,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     input >> root;
     const int version = root.value("version", 0);
     if (!root.is_object() || root.value("format", std::string{}) != "RAGE Scene" ||
-        (version < 1 || version > 3) || !root.contains("entities") ||
+        (version < 1 || version > 4) || !root.contains("entities") ||
         !root["entities"].is_array()) {
       throw std::runtime_error("Unsupported or invalid RAGE scene.");
     }
@@ -532,6 +552,11 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
         if (components.contains("material")) {
           const auto& component = components["material"];
           entity.material.emplace();
+          const int shadingModel = component.value("shadingModel", 0);
+          if (shadingModel < 0 || shadingModel > 2) {
+            throw std::runtime_error("Scene contains an unsupported material shading model.");
+          }
+          entity.material->shadingModel = static_cast<ShadingModel>(shadingModel);
           entity.material->baseColor = fromJson(
             component.value("baseColor", Json{}), glm::vec4(0.78F, 0.80F, 0.86F, 1.0F));
           entity.material->metallic = component.value("metallic", 0.0F);
