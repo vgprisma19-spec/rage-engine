@@ -1,4 +1,5 @@
 #include "render/VulkanContext.hpp"
+#include "render/RenderGraph.hpp"
 
 #include <imgui.h>
 #include <backends/imgui_impl_glfw.h>
@@ -78,10 +79,21 @@ constexpr std::array<std::uint16_t, 36> kCubeIndices{{
 
 struct TransformPushConstants {
   glm::mat4 modelViewProjection;
-  glm::mat4 model;
 };
-static_assert(sizeof(TransformPushConstants) == 128,
+static_assert(sizeof(TransformPushConstants) == 64,
               "Transform push constants must fit Vulkan's guaranteed 128-byte limit.");
+
+struct alignas(16) DrawUniformData {
+  glm::mat4 model{1.0F};
+  glm::vec4 baseColor{1.0F};
+  glm::vec4 materialParams{0.0F, 0.75F, 1.0F, 0.0F};
+  glm::vec4 emissiveData{0.0F};
+  glm::vec4 lightDirectionIntensity{-0.4F, -1.0F, -0.3F, 1.0F};
+  glm::vec4 lightColor{1.0F};
+  glm::vec4 cameraPosition{0.0F, 0.0F, 0.0F, 1.0F};
+};
+static_assert(sizeof(DrawUniformData) == 160,
+              "Draw uniform block must match std140 shader layout.");
 
 struct SwapchainSupport {
   VkSurfaceCapabilitiesKHR capabilities{};
