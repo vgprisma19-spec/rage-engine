@@ -51,9 +51,10 @@ long __stdcall CrashReporter::exceptionFilter(void* exceptionPointers) {
   exceptionInfo.ThreadId = GetCurrentThreadId();
   exceptionInfo.ExceptionPointers = static_cast<EXCEPTION_POINTERS*>(exceptionPointers);
   exceptionInfo.ClientPointers = FALSE;
+  const auto dumpType = static_cast<MINIDUMP_TYPE>(
+    MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory);
   const BOOL written = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
-    MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory,
-    &exceptionInfo, nullptr, nullptr);
+    dumpType, &exceptionInfo, nullptr, nullptr);
   CloseHandle(file);
   return written ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
 }
