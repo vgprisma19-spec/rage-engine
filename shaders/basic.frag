@@ -19,6 +19,7 @@ layout(set = 0, binding = 0, std140) uniform DrawData {
   vec4 cameraForward;
   mat4 lightViewProjection[3];
   vec4 shadowCascadeSplits;
+  vec4 surfaceParams; // clearcoat, coat roughness, wetness, dust
 } drawData;
 
 layout(set = 0, binding = 1) uniform sampler2DArray directionalShadowMap;
@@ -85,7 +86,8 @@ float calculateDirectionalShadow(vec3 normal, vec3 lightDirection) {
 
 vec3 shadePbr(vec3 base, vec3 normal, vec3 viewDirection,
               vec3 lightDirection, vec3 radiance,
-              float metallic, float roughness, float ao, float visibility) {
+              float metallic, float roughness, float ao, float visibility,
+              float clearcoat, float clearcoatRoughness) {
   vec3 halfway = normalize(viewDirection + lightDirection);
   float nDotL = max(dot(normal, lightDirection), 0.0);
   float nDotV = max(dot(normal, viewDirection), 0.0001);
@@ -99,7 +101,19 @@ vec3 shadePbr(vec3 base, vec3 normal, vec3 viewDirection,
                   max(4.0 * nDotV * max(nDotL, 0.0001), 0.001);
 
   vec3 diffuseWeight = (vec3(1.0) - fresnel) * (1.0 - metallic);
-  vec3 direct = (diffuseWeight * base / PI + specular) * radiance * nDotL * visibility;
+
+  // A separate dielectric GGX lobe models a thin clear varnish layer.
+  float coatFresnel = 0.04 + 0.96 * pow(clamp(1.0 - max(dot(halfway, viewDirection), 0.0), 0.0, 1.0), 5.0);
+  float coatDistribution = distributionGGX(normal, halfway, clearcoatRoughness);
+  float coatGeometry = geometrySchlickGGX(nDotV, clearcoatRoughness) *
+                       geometrySchlickGGX(nDotL, clearcoatRoughness);
+  float coatSpecular = (coatDistribution * coatGeometry * coatFresnel) /
+                       max(4.0 * nDotV * max(nDotL, 0.0001), 0.001);
+
+  vec3 baseLayer = (diffuseWeight * base / PI + specular) *
+                   (1.0 - clearcoat * coatFresnel);
+  vec3 direct = (baseLayer + vec3(clearcoat * coatSpecular)) *
+                radiance * nDotL * visibility;
   vec3 ambient = base * (0.035 * ao);
   return ambient + direct;
 }
@@ -122,6 +136,13 @@ void main() {
   float roughness = clamp(drawData.materialParams.y, 0.04, 1.0);
   float ao = clamp(drawData.materialParams.z, 0.0, 1.0);
   int shadingModel = int(drawData.materialParams.w + 0.5);
+  float clearcoat = clamp(drawData.surfaceParams.x, 0.0, 1.0);
+  float clearcoatRoughness = clamp(drawData.surfaceParams.y, 0.04, 1.0);
+  float wetness = clamp(drawData.surfaceParams.z, 0.0, 1.0);
+  float dust = clamp(drawData.surfaceParams.w, 0.0, 1.0);
+  float effectiveRoughness = mix(roughness, min(roughness, 0.12), wetness);
+  effectiveRoughness = clamp(effectiveRoughness + dust * 0.22, 0.04, 1.0);
+  vec3 weatheredBase = mix(base, vec3(0.22, 0.19, 0.14), dust * 0.28);
   float shadow = calculateDirectionalShadow(normal, lightDirection);
   float visibility = 1.0 - shadow;
 
@@ -131,8 +152,9 @@ void main() {
   } else if (shadingModel == 2) {
     color = base;
   } else {
-    color = shadePbr(base, normal, viewDirection, lightDirection, lightColor,
-                     metallic, roughness, ao, visibility);
+    color = shadePbr(weatheredBase, normal, viewDirection, lightDirection, lightColor,
+                     metallic, effectiveRoughness, ao, visibility,
+                     clearcoat, clearcoatRoughness);
   }
 
   color += drawData.emissiveData.rgb * max(drawData.emissiveData.w, 0.0);
