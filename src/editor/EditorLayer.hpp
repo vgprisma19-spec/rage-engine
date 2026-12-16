@@ -20,6 +20,7 @@ public:
   [[nodiscard]] float viewportAspect() const { return viewportAspect_; }
   [[nodiscard]] const glm::vec4& viewportRect() const { return viewportRect_; }
   [[nodiscard]] std::uint64_t selectedEntity() const { return selectedEntity_; }
+  [[nodiscard]] float exposureEv() const { return exposureEv_; }
 
 private:
   enum class GizmoMode { Translate, Rotate, Scale };
@@ -76,6 +77,7 @@ private:
   float moveSnapStep_{0.5F};
   float rotationSnapStep_{15.0F};
   float scaleSnapStep_{0.1F};
+  float exposureEv_{0.0F};
   SceneSnapshot gizmoBeforeSnapshot_;
   SceneSnapshot inspectorBeforeSnapshot_;
   bool inspectorEditActive_{false};
