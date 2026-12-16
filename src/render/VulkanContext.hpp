@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 namespace rage {
 class VulkanContext final {
 public:
@@ -30,9 +31,24 @@ private:
   std::array<VkDeviceMemory,kFramesInFlight> memories{};
   std::array<VkDescriptorSet,kFramesInFlight> descriptorSets{};
  };
+ struct TextureResource {
+  VkImage image{VK_NULL_HANDLE};
+  VkDeviceMemory memory{VK_NULL_HANDLE};
+  VkImageView view{VK_NULL_HANDLE};
+  VkSampler sampler{VK_NULL_HANDLE};
+  VkFormat format{VK_FORMAT_UNDEFINED};
+ };
  bool ensureImportedMeshBuffers(const RenderInstance& instance);void destroyImportedMeshBuffers();
  bool createDrawDescriptorResources();bool ensureDrawUniformResources(std::uint64_t entityId);
  bool updateDrawUniform(const RenderInstance& instance,std::uint32_t frameIndex);
+ bool updateDrawTextureDescriptors(const RenderInstance& instance,std::uint32_t frameIndex);
+ bool createDefaultMaterialTextures();
+ bool createTextureFromRgba(const std::uint8_t* pixels,std::uint32_t width,std::uint32_t height,
+                            VkFormat format,TextureResource& texture);
+ const TextureResource& resolveMaterialTexture(const std::string& path,bool srgb,
+                                                const TextureResource& fallback);
+ void destroyTextureResource(TextureResource& texture);
+ void destroyMaterialTextures();
  void destroyDrawUniformResources(std::uint64_t entityId);void destroyAllDrawUniformResources();
  bool createGeometryBuffers();bool createBuffer(VkDeviceSize,VkBufferUsageFlags,VkMemoryPropertyFlags,VkBuffer&,VkDeviceMemory&);
  bool copyBuffer(VkBuffer,VkBuffer,VkDeviceSize);bool createSwapchain(GLFWwindow*);bool createImageViews();
@@ -73,6 +89,9 @@ private:
  std::unordered_map<std::uint64_t, ImportedMeshBuffers> importedMeshBuffers_;
  VkDescriptorSetLayout drawDescriptorSetLayout_{VK_NULL_HANDLE};VkDescriptorPool drawDescriptorPool_{VK_NULL_HANDLE};
  std::unordered_map<std::uint64_t, DrawUniformResources> drawUniformResources_;
+ TextureResource defaultWhiteTexture_{},defaultNormalTexture_{};
+ std::unordered_map<std::string,TextureResource> materialTextureCache_;
+ std::unordered_set<std::string> failedMaterialTextures_;
  VkCommandPool commandPool_{VK_NULL_HANDLE};VkDescriptorPool imguiDescriptorPool_{VK_NULL_HANDLE};
  bool imguiContextInitialized_{false},imguiGlfwInitialized_{false},imguiVulkanInitialized_{false};
  std::array<VkCommandBuffer,kFramesInFlight> commandBuffers_{};

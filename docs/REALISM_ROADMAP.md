@@ -63,9 +63,18 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Material wetness reduces the underlying surface roughness within a bounded range; dust increases roughness and blends a subtle dust tint.
 - Clearcoat, clearcoat roughness, wetness and dust are exposed in the Inspector and round-trip through scene format v6, while versions 1–5 remain loadable.
 
+### Implemented in RAGE PC 0.13 — texture mapping slice
+- OBJ import consumes position, UV and normal indices, including negative indices, and generates normalized tangent frames with handedness.
+- Procedural cube and imported-mesh Vulkan vertex layouts carry UV and tangent attributes.
+- Windows Imaging Component decodes PNG, JPEG, BMP and TIFF into bounded RGBA buffers.
+- Vulkan staging uploads create sampled images and transition them to shader-read layout.
+- Base-color/emissive maps use SRGB; normal, metallic-roughness and AO maps use UNORM.
+- Forward PBR samples base-color, tangent-space normal, metallic-roughness, AO and emissive maps.
+- Missing or failed texture paths use valid white/flat-normal fallback textures.
+
 ### Remaining
-- GPU texture loading/sampling for base color, tangent-space normal, metallic-roughness, AO and emissive maps.
-- Tangent space, normal maps, roughness/metallic/ambient-occlusion and emissive maps.
+- Mip-chain generation, anisotropic filtering and texture hot-reload.
+- HDR environment-map import, irradiance convolution, prefiltered specular maps and BRDF integration LUT (IBL).
 - Automatic exposure, temporal exposure adaptation and broader color management; manual EV exposure and ACES are implemented.
 - Image-based lighting using environment maps and prefiltered specular data (irradiance + prefiltered specular + BRDF LUT).
 - Directional, point and spot lights.

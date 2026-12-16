@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -77,6 +78,31 @@ int main() {
             "Child should become a root after deleting its only parent.");
     requireNear(scene.worldPosition(childId), worldBeforeDelete,
                 "Deleting a parent must preserve the child's world transform.");
+
+    // OBJ UVs and tangent basis must survive import and be usable for normal mapping.
+    const auto objPath = std::filesystem::temp_directory_path() / "rage_obj_uv_tangent_test.obj";
+    {
+      std::ofstream obj(objPath);
+      obj << "v 0 0 0\n" << "v 1 0 0\n" << "v 0 1 0\n"
+             "vt 0 0\n" << "vt 1 0\n" << "vt 0 1\n"
+             "vn 0 0 1\n" << "f 1/1/1 2/2/1 3/3/1\n";
+      require(static_cast<bool>(obj), "Could not create OBJ UV/tangent test fixture.");
+    }
+    rage::Scene importScene;
+    std::string importError;
+    require(importScene.importObj(objPath, &importError), "OBJ UV/tangent import failed: " + importError);
+    const auto importedInstances = importScene.renderInstances();
+    require(importedInstances.size() == 1 && importedInstances[0].mesh,
+            "OBJ import should produce one mesh geometry instance.");
+    const auto& importedVertices = importedInstances[0].mesh->vertices;
+    require(importedVertices.size() == 3, "OBJ UV test should import three triangle vertices.");
+    require(near(importedVertices[0].texCoord.y, 1.0F) &&
+            near(importedVertices[1].texCoord.x, 1.0F),
+            "OBJ texture coordinates should be loaded and converted to the engine image origin.");
+    require(near(importedVertices[0].tangent.x, 1.0F) &&
+            std::abs(glm::length(glm::vec3(importedVertices[0].tangent)) - 1.0F) < 0.001F,
+            "OBJ importer should generate a normalized tangent basis.");
+    std::filesystem::remove(objPath);
 
     // Verify version-6 scene serialization keeps hierarchy, layered materials and rigid-body data.
     auto& secondParent = scene.createEntity("Serialization Parent", rage::EntityKind::Empty);

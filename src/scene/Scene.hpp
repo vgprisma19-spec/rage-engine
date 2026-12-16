@@ -28,6 +28,8 @@ struct MeshVertex {
   glm::vec3 position{0.0F};
   glm::vec3 color{1.0F};
   glm::vec3 normal{0.0F, 1.0F, 0.0F};
+  glm::vec2 texCoord{0.0F};
+  glm::vec4 tangent{1.0F, 0.0F, 0.0F, 1.0F};
 };
 
 struct MeshGeometry {

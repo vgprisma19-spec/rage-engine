@@ -800,7 +800,7 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       editTexturePath("Occlusion Texture", entity->material->occlusionTexture);
       editTexturePath("Emissive Texture", entity->material->emissiveTexture);
 
-      ImGui::TextWrapped("Clearcoat and weather-response values are evaluated by the PBR shader. Texture paths are stored in the scene, but GPU texture loading and sampling are still in development.");
+      ImGui::TextWrapped("Texture maps are loaded by the Vulkan renderer. Use paths relative to the project, executable folder, or Assets/Textures. PNG, JPEG, BMP and TIFF are decoded through Windows Imaging Component.");
       if (ImGui::SmallButton("Remove Material")) {
         const SceneSnapshot before = scene.snapshot();
         entity->material.reset();

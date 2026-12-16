@@ -1,162 +1,86 @@
 #version 450
-
-layout(location = 0) in vec3 vertexColor;
-layout(location = 1) in vec3 worldNormal;
-layout(location = 2) in vec3 worldPosition;
-layout(location = 3) in vec4 shadowPosition0;
-layout(location = 4) in vec4 shadowPosition1;
-layout(location = 5) in vec4 shadowPosition2;
-layout(location = 0) out vec4 outColor;
-
-layout(set = 0, binding = 0, std140) uniform DrawData {
-  mat4 model;
-  vec4 baseColor;
-  vec4 materialParams; // metallic, roughness, ambient occlusion, shading model
-  vec4 emissiveData;   // emissive RGB, strength
-  vec4 lightDirectionIntensity;
-  vec4 lightColor;
-  vec4 cameraPosition;
-  vec4 cameraForward;
-  mat4 lightViewProjection[3];
-  vec4 shadowCascadeSplits;
-  vec4 surfaceParams; // clearcoat, coat roughness, wetness, dust
+layout(location=0) in vec3 vertexColor;
+layout(location=1) in vec3 worldNormal;
+layout(location=2) in vec3 worldPosition;
+layout(location=3) in vec4 shadowPosition0;
+layout(location=4) in vec4 shadowPosition1;
+layout(location=5) in vec4 shadowPosition2;
+layout(location=6) in vec2 texCoord;
+layout(location=7) in vec4 worldTangent;
+layout(location=0) out vec4 outColor;
+layout(set=0,binding=0,std140) uniform DrawData {
+  mat4 model; vec4 baseColor; vec4 materialParams; vec4 emissiveData;
+  vec4 lightDirectionIntensity; vec4 lightColor; vec4 cameraPosition; vec4 cameraForward;
+  mat4 lightViewProjection[3]; vec4 shadowCascadeSplits; vec4 surfaceParams;
 } drawData;
-
-layout(set = 0, binding = 1) uniform sampler2DArray directionalShadowMap;
-
-const float PI = 3.14159265359;
-
-float distributionGGX(vec3 normal, vec3 halfway, float roughness) {
-  float alpha = roughness * roughness;
-  float alphaSquared = alpha * alpha;
-  float nDotH = max(dot(normal, halfway), 0.0);
-  float denominator = nDotH * nDotH * (alphaSquared - 1.0) + 1.0;
-  return alphaSquared / max(PI * denominator * denominator, 0.0001);
+layout(set=0,binding=1) uniform sampler2DArray directionalShadowMap;
+layout(set=0,binding=2) uniform sampler2D baseColorMap;
+layout(set=0,binding=3) uniform sampler2D normalMap;
+layout(set=0,binding=4) uniform sampler2D metallicRoughnessMap;
+layout(set=0,binding=5) uniform sampler2D occlusionMap;
+layout(set=0,binding=6) uniform sampler2D emissiveMap;
+const float PI=3.14159265359;
+float distributionGGX(vec3 n,vec3 h,float r){float a=r*r;float a2=a*a;float nh=max(dot(n,h),0.0);float d=nh*nh*(a2-1.0)+1.0;return a2/max(PI*d*d,0.0001);}
+float geometrySchlickGGX(float nv,float r){float k=(r+1.0)*(r+1.0)/8.0;return nv/max(nv*(1.0-k)+k,0.0001);}
+vec3 fresnelSchlick(float c,vec3 f0){return f0+(1.0-f0)*pow(clamp(1.0-c,0.0,1.0),5.0);}
+float sampleCascadeShadow(vec4 p,vec3 n,vec3 l,float layer){
+  if(p.w<=0.0)return 0.0;vec3 q=p.xyz/p.w;vec2 uv=q.xy*0.5+0.5;
+  if(q.z<=0.0||q.z>=1.0||uv.x<=0.0||uv.x>=1.0||uv.y<=0.0||uv.y>=1.0)return 0.0;
+  float bias=max(0.0007*(1.0-dot(n,l)),0.00008);vec2 texel=1.0/vec2(textureSize(directionalShadowMap,0).xy);float s=0.0;
+  for(int x=-1;x<=1;++x)for(int y=-1;y<=1;++y){vec3 st=vec3(uv+vec2(x,y)*texel,layer);float d=texture(directionalShadowMap,st).r;s+=q.z-bias>d?1.0:0.0;}
+  return s/9.0;
 }
-
-float geometrySchlickGGX(float nDotV, float roughness) {
-  float r = roughness + 1.0;
-  float k = (r * r) / 8.0;
-  return nDotV / max(nDotV * (1.0 - k) + k, 0.0001);
+float calculateDirectionalShadow(vec3 n,vec3 l){
+  if(drawData.cameraForward.w<0.5||drawData.lightColor.a<0.5)return 0.0;
+  float depth=max(dot(worldPosition-drawData.cameraPosition.xyz,normalize(drawData.cameraForward.xyz)),0.0);
+  int c=-1;vec4 p=vec4(0.0);
+  if(depth<=drawData.shadowCascadeSplits.x){c=0;p=shadowPosition0;}
+  else if(depth<=drawData.shadowCascadeSplits.y){c=1;p=shadowPosition1;}
+  else if(depth<=drawData.shadowCascadeSplits.z){c=2;p=shadowPosition2;}
+  if(c<0)return 0.0;return sampleCascadeShadow(p,n,l,float(c));
 }
-
-vec3 fresnelSchlick(float cosine, vec3 f0) {
-  return f0 + (1.0 - f0) * pow(clamp(1.0 - cosine, 0.0, 1.0), 5.0);
+vec3 shadePbr(vec3 base,vec3 n,vec3 v,vec3 l,vec3 radiance,float metallic,float roughness,float ao,float visibility,float clearcoat,float coatRoughness){
+  vec3 h=normalize(v+l);float nl=max(dot(n,l),0.0);float nv=max(dot(n,v),0.0001);
+  vec3 f0=mix(vec3(0.04),base,metallic);vec3 f=fresnelSchlick(max(dot(h,v),0.0),f0);
+  float d=distributionGGX(n,h,roughness);float g=geometrySchlickGGX(nv,roughness)*geometrySchlickGGX(nl,roughness);
+  vec3 spec=(d*g*f)/max(4.0*nv*max(nl,0.0001),0.001);
+  vec3 kd=(vec3(1.0)-f)*(1.0-metallic);
+  float cf=0.04+0.96*pow(clamp(1.0-max(dot(h,v),0.0),0.0,1.0),5.0);
+  float cd=distributionGGX(n,h,coatRoughness);
+  float cg=geometrySchlickGGX(nv,coatRoughness)*geometrySchlickGGX(nl,coatRoughness);
+  float cs=(cd*cg*cf)/max(4.0*nv*max(nl,0.0001),0.001);
+  vec3 baseLayer=(kd*base/PI+spec)*(1.0-clearcoat*cf);
+  vec3 direct=(baseLayer+vec3(clearcoat*cs))*radiance*nl*visibility;
+  return base*(0.035*ao)+direct;
 }
-
-float sampleCascadeShadow(vec4 lightPosition, vec3 normal, vec3 lightDirection, float cascadeLayer) {
-  if (lightPosition.w <= 0.0) return 0.0;
-  vec3 projected = lightPosition.xyz / lightPosition.w;
-  vec2 uv = projected.xy * 0.5 + 0.5;
-  if (projected.z <= 0.0 || projected.z >= 1.0 ||
-      uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) return 0.0;
-
-  float bias = max(0.0007 * (1.0 - dot(normal, lightDirection)), 0.00008);
-  vec2 texelSize = 1.0 / vec2(textureSize(directionalShadowMap, 0).xy);
-  float shadow = 0.0;
-  for (int x = -1; x <= 1; ++x) {
-    for (int y = -1; y <= 1; ++y) {
-      vec3 sampleUv = vec3(uv + vec2(x, y) * texelSize, cascadeLayer);
-      float closestDepth = texture(directionalShadowMap, sampleUv).r;
-      shadow += projected.z - bias > closestDepth ? 1.0 : 0.0;
-    }
-  }
-  return shadow / 9.0;
-}
-
-float calculateDirectionalShadow(vec3 normal, vec3 lightDirection) {
-  if (drawData.cameraForward.w < 0.5 || drawData.lightColor.a < 0.5) return 0.0;
-  float viewDepth = max(dot(worldPosition - drawData.cameraPosition.xyz,
-                            normalize(drawData.cameraForward.xyz)), 0.0);
-  int cascade = -1;
-  vec4 lightPosition = vec4(0.0);
-  if (viewDepth <= drawData.shadowCascadeSplits.x) {
-    cascade = 0;
-    lightPosition = shadowPosition0;
-  } else if (viewDepth <= drawData.shadowCascadeSplits.y) {
-    cascade = 1;
-    lightPosition = shadowPosition1;
-  } else if (viewDepth <= drawData.shadowCascadeSplits.z) {
-    cascade = 2;
-    lightPosition = shadowPosition2;
-  }
-  if (cascade < 0) return 0.0;
-  return sampleCascadeShadow(lightPosition, normal, lightDirection, float(cascade));
-}
-
-vec3 shadePbr(vec3 base, vec3 normal, vec3 viewDirection,
-              vec3 lightDirection, vec3 radiance,
-              float metallic, float roughness, float ao, float visibility,
-              float clearcoat, float clearcoatRoughness) {
-  vec3 halfway = normalize(viewDirection + lightDirection);
-  float nDotL = max(dot(normal, lightDirection), 0.0);
-  float nDotV = max(dot(normal, viewDirection), 0.0001);
-
-  vec3 f0 = mix(vec3(0.04), base, metallic);
-  vec3 fresnel = fresnelSchlick(max(dot(halfway, viewDirection), 0.0), f0);
-  float distribution = distributionGGX(normal, halfway, roughness);
-  float geometry = geometrySchlickGGX(nDotV, roughness) *
-                   geometrySchlickGGX(nDotL, roughness);
-  vec3 specular = (distribution * geometry * fresnel) /
-                  max(4.0 * nDotV * max(nDotL, 0.0001), 0.001);
-
-  vec3 diffuseWeight = (vec3(1.0) - fresnel) * (1.0 - metallic);
-
-  // A separate dielectric GGX lobe models a thin clear varnish layer.
-  float coatFresnel = 0.04 + 0.96 * pow(clamp(1.0 - max(dot(halfway, viewDirection), 0.0), 0.0, 1.0), 5.0);
-  float coatDistribution = distributionGGX(normal, halfway, clearcoatRoughness);
-  float coatGeometry = geometrySchlickGGX(nDotV, clearcoatRoughness) *
-                       geometrySchlickGGX(nDotL, clearcoatRoughness);
-  float coatSpecular = (coatDistribution * coatGeometry * coatFresnel) /
-                       max(4.0 * nDotV * max(nDotL, 0.0001), 0.001);
-
-  vec3 baseLayer = (diffuseWeight * base / PI + specular) *
-                   (1.0 - clearcoat * coatFresnel);
-  vec3 direct = (baseLayer + vec3(clearcoat * coatSpecular)) *
-                radiance * nDotL * visibility;
-  vec3 ambient = base * (0.035 * ao);
-  return ambient + direct;
-}
-
-vec3 shadeToon(vec3 base, vec3 normal, vec3 lightDirection, vec3 lightColor) {
-  float nDotL = max(dot(normal, lightDirection), 0.0);
-  float band = nDotL < 0.28 ? 0.34 :
-               nDotL < 0.66 ? 0.68 : 1.0;
-  return base * lightColor * band + base * 0.08;
-}
-
-void main() {
-  vec3 base = max(drawData.baseColor.rgb * vertexColor, vec3(0.0));
-  vec3 normal = normalize(worldNormal);
-  vec3 lightDirection = normalize(-drawData.lightDirectionIntensity.xyz);
-  vec3 lightColor = drawData.lightColor.rgb *
-                    max(drawData.lightDirectionIntensity.w, 0.0);
-  vec3 viewDirection = normalize(drawData.cameraPosition.xyz - worldPosition);
-  float metallic = clamp(drawData.materialParams.x, 0.0, 1.0);
-  float roughness = clamp(drawData.materialParams.y, 0.04, 1.0);
-  float ao = clamp(drawData.materialParams.z, 0.0, 1.0);
-  int shadingModel = int(drawData.materialParams.w + 0.5);
-  float clearcoat = clamp(drawData.surfaceParams.x, 0.0, 1.0);
-  float clearcoatRoughness = clamp(drawData.surfaceParams.y, 0.04, 1.0);
-  float wetness = clamp(drawData.surfaceParams.z, 0.0, 1.0);
-  float dust = clamp(drawData.surfaceParams.w, 0.0, 1.0);
-  float effectiveRoughness = mix(roughness, min(roughness, 0.12), wetness);
-  effectiveRoughness = clamp(effectiveRoughness + dust * 0.22, 0.04, 1.0);
-  vec3 weatheredBase = mix(base, vec3(0.22, 0.19, 0.14), dust * 0.28);
-  float shadow = calculateDirectionalShadow(normal, lightDirection);
-  float visibility = 1.0 - shadow;
-
+vec3 shadeToon(vec3 base,vec3 n,vec3 l,vec3 lc){float ndl=max(dot(n,l),0.0);float band=ndl<0.28?0.34:(ndl<0.66?0.68:1.0);return base*lc*band+base*0.08;}
+void main(){
+  vec4 baseSample=texture(baseColorMap,texCoord);
+  vec3 base=max(drawData.baseColor.rgb*vertexColor*baseSample.rgb,vec3(0.0));
+  vec3 n=normalize(worldNormal);vec3 t=worldTangent.xyz-n*dot(n,worldTangent.xyz);
+  if(dot(t,t)<1.0e-8)t=cross(abs(n.y)<0.99?vec3(0,1,0):vec3(1,0,0),n);
+  t=normalize(t);vec3 b=normalize(cross(n,t))*worldTangent.w;
+  vec3 tangentNormal=texture(normalMap,texCoord).xyz*2.0-1.0;
+  n=normalize(mat3(t,b,n)*tangentNormal);
+  vec4 mr=texture(metallicRoughnessMap,texCoord);
+  float metallic=clamp(drawData.materialParams.x*mr.b,0.0,1.0);
+  float roughness=clamp(drawData.materialParams.y*mr.g,0.04,1.0);
+  float ao=clamp(drawData.materialParams.z*texture(occlusionMap,texCoord).r,0.0,1.0);
+  int model=int(drawData.materialParams.w+0.5);
+  float clearcoat=clamp(drawData.surfaceParams.x,0.0,1.0);
+  float coatRoughness=clamp(drawData.surfaceParams.y,0.04,1.0);
+  float wetness=clamp(drawData.surfaceParams.z,0.0,1.0);
+  float dust=clamp(drawData.surfaceParams.w,0.0,1.0);
+  float effectiveRoughness=clamp(mix(roughness,min(roughness,0.12),wetness)+dust*0.22,0.04,1.0);
+  vec3 weatheredBase=mix(base,vec3(0.22,0.19,0.14),dust*0.28);
+  vec3 l=normalize(-drawData.lightDirectionIntensity.xyz);
+  vec3 light=drawData.lightColor.rgb*max(drawData.lightDirectionIntensity.w,0.0);
+  vec3 v=normalize(drawData.cameraPosition.xyz-worldPosition);
+  float visibility=1.0-calculateDirectionalShadow(n,l);
   vec3 color;
-  if (shadingModel == 1) {
-    color = shadeToon(base, normal, lightDirection, lightColor) * mix(0.30, 1.0, visibility);
-  } else if (shadingModel == 2) {
-    color = base;
-  } else {
-    color = shadePbr(weatheredBase, normal, viewDirection, lightDirection, lightColor,
-                     metallic, effectiveRoughness, ao, visibility,
-                     clearcoat, clearcoatRoughness);
-  }
-
-  color += drawData.emissiveData.rgb * max(drawData.emissiveData.w, 0.0);
-  outColor = vec4(color, drawData.baseColor.a);
+  if(model==1)color=shadeToon(base,n,l,light)*mix(0.30,1.0,visibility);
+  else if(model==2)color=base;
+  else color=shadePbr(weatheredBase,n,v,l,light,metallic,effectiveRoughness,ao,visibility,clearcoat,coatRoughness);
+  color+=drawData.emissiveData.rgb*max(drawData.emissiveData.w,0.0)*texture(emissiveMap,texCoord).rgb;
+  outColor=vec4(color,drawData.baseColor.a*baseSample.a);
 }

@@ -61,27 +61,31 @@ int resolveObjIndex(const std::string& token, std::size_t count, const char* lab
 
 struct ObjFaceVertex {
   int position{-1};
+  int texCoord{-1};
   int normal{-1};
 };
 
 ObjFaceVertex parseObjFaceVertex(const std::string& token,
                                  std::size_t positionCount,
+                                 std::size_t texCoordCount,
                                  std::size_t normalCount) {
   const std::size_t firstSlash = token.find('/');
   const std::size_t secondSlash = firstSlash == std::string::npos
     ? std::string::npos : token.find('/', firstSlash + 1);
-
   const std::string positionToken = token.substr(0, firstSlash);
+  std::string texCoordToken;
   std::string normalToken;
-  if (secondSlash != std::string::npos) {
-    normalToken = token.substr(secondSlash + 1);
+  if (firstSlash != std::string::npos) {
+    const std::size_t texCoordEnd = secondSlash == std::string::npos ? token.size() : secondSlash;
+    texCoordToken = token.substr(firstSlash + 1, texCoordEnd - firstSlash - 1);
   }
-
+  if (secondSlash != std::string::npos) normalToken = token.substr(secondSlash + 1);
   ObjFaceVertex result;
   result.position = resolveObjIndex(positionToken, positionCount, "position");
-  if (!normalToken.empty()) {
-    result.normal = resolveObjIndex(normalToken, normalCount, "normal");
+  if (!texCoordToken.empty()) {
+    result.texCoord = resolveObjIndex(texCoordToken, texCoordCount, "texture coordinate");
   }
+  if (!normalToken.empty()) result.normal = resolveObjIndex(normalToken, normalCount, "normal");
   return result;
 }
 
@@ -92,6 +96,7 @@ std::shared_ptr<MeshGeometry> loadObjGeometry(const std::filesystem::path& path)
   }
 
   std::vector<glm::vec3> positions;
+  std::vector<glm::vec2> texCoords;
   std::vector<glm::vec3> normals;
   auto geometry = std::make_shared<MeshGeometry>();
   std::string line;
@@ -113,6 +118,16 @@ std::shared_ptr<MeshGeometry> loadObjGeometry(const std::filesystem::path& path)
       continue;
     }
 
+    if (directive == "vt") {
+      glm::vec2 texCoord{0.0F};
+      if (!(stream >> texCoord.x >> texCoord.y)) {
+        throw std::runtime_error("Malformed OBJ texture coordinate at line " +
+                                 std::to_string(lineNumber) + ".");
+      }
+      texCoords.push_back(texCoord);
+      continue;
+    }
+
     if (directive == "vn") {
       glm::vec3 normal{0.0F, 1.0F, 0.0F};
       if (!(stream >> normal.x >> normal.y >> normal.z)) {
@@ -129,7 +144,7 @@ std::shared_ptr<MeshGeometry> loadObjGeometry(const std::filesystem::path& path)
     std::string token;
     while (stream >> token) {
       if (!token.empty() && token[0] == '#') break;
-      face.push_back(parseObjFaceVertex(token, positions.size(), normals.size()));
+      face.push_back(parseObjFaceVertex(token, positions.size(), texCoords.size(), normals.size()));
     }
     if (face.size() < 3) {
       throw std::runtime_error("OBJ face has fewer than three vertices at line " +
@@ -148,6 +163,27 @@ std::shared_ptr<MeshGeometry> loadObjGeometry(const std::filesystem::path& path)
       const float normalLength = glm::length(faceNormal);
       faceNormal = normalLength > 0.000001F
         ? faceNormal / normalLength : glm::vec3(0.0F, 1.0F, 0.0F);
+      const auto objUv = [&texCoords](const ObjFaceVertex& vertex) {
+        return vertex.texCoord >= 0
+          ? glm::vec2(texCoords[static_cast<std::size_t>(vertex.texCoord)].x,
+                      1.0F - texCoords[static_cast<std::size_t>(vertex.texCoord)].y)
+          : glm::vec2(0.0F);
+      };
+      const glm::vec2 uv0 = objUv(triangle[0]);
+      const glm::vec2 uv1 = objUv(triangle[1]);
+      const glm::vec2 uv2 = objUv(triangle[2]);
+      const glm::vec3 edge1 = b - a;
+      const glm::vec3 edge2 = c - a;
+      const glm::vec2 deltaUv1 = uv1 - uv0;
+      const glm::vec2 deltaUv2 = uv2 - uv0;
+      const float uvDeterminant = deltaUv1.x * deltaUv2.y - deltaUv1.y * deltaUv2.x;
+      glm::vec3 triangleTangent{0.0F};
+      glm::vec3 triangleBitangent{0.0F};
+      if (std::abs(uvDeterminant) > 1.0e-8F) {
+        const float inverseDeterminant = 1.0F / uvDeterminant;
+        triangleTangent = (edge1 * deltaUv2.y - edge2 * deltaUv1.y) * inverseDeterminant;
+        triangleBitangent = (edge2 * deltaUv1.x - edge1 * deltaUv2.x) * inverseDeterminant;
+      }
 
       if (geometry->vertices.size() > 4'000'000U) {
         throw std::runtime_error("OBJ model exceeds the current 4-million-vertex import limit.");
@@ -156,10 +192,22 @@ std::shared_ptr<MeshGeometry> loadObjGeometry(const std::filesystem::path& path)
       for (const auto& vertex : triangle) {
         const glm::vec3 normal = vertex.normal >= 0
           ? normals[static_cast<std::size_t>(vertex.normal)] : faceNormal;
+        const glm::vec2 uv = objUv(vertex);
+        glm::vec3 tangent = triangleTangent - normal * glm::dot(normal, triangleTangent);
+        if (glm::dot(tangent, tangent) < 1.0e-10F) {
+          const glm::vec3 helperAxis = std::abs(normal.y) < 0.99F
+            ? glm::vec3(0.0F, 1.0F, 0.0F) : glm::vec3(1.0F, 0.0F, 0.0F);
+          tangent = glm::cross(helperAxis, normal);
+        }
+        const float tangentLength = glm::length(tangent);
+        tangent = tangentLength > 1.0e-6F ? tangent / tangentLength
+                                          : glm::vec3(1.0F, 0.0F, 0.0F);
+        const float handedness = glm::dot(glm::cross(normal, tangent), triangleBitangent) < 0.0F
+          ? -1.0F : 1.0F;
         geometry->vertices.push_back({
           positions[static_cast<std::size_t>(vertex.position)],
           glm::vec3(0.78F, 0.80F, 0.86F),
-          normal
+          normal, uv, glm::vec4(tangent, handedness)
         });
       }
       geometry->indices.push_back(base);
