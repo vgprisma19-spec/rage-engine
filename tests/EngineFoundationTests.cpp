@@ -1,4 +1,7 @@
 #include "ai/NavGraph.hpp"
+#include "assets/AssetCooker.hpp"
+#include "scene/ECSRegistry.hpp"
+#include "ui/UiSystem.hpp"
 #include "animation/Animation.hpp"
 #include "core/InputReplay.hpp"
 #include "core/JobSystem.hpp"
@@ -28,6 +31,55 @@ public:
 private:
   int& count_;
 };
+
+struct TestPosition {
+  int x{0};
+};
+
+void testEcsAndUi() {
+  rage::ECSRegistry registry;
+  const auto entity = registry.create();
+  registry.emplace<TestPosition>(entity, TestPosition{42});
+  registry.emplace<int>(entity, 9);
+  assert(registry.has<TestPosition>(entity));
+  assert(registry.get<TestPosition>(entity)->x == 42);
+  assert(registry.view<TestPosition, int>().size() == 1);
+  assert(registry.destroy(entity));
+  assert(registry.view<TestPosition>().empty());
+
+  rage::UiCanvas canvas;
+  auto& panel = canvas.create(rage::UiElementType::Panel, "HUD");
+  panel.position = {10.0F, 20.0F};
+  auto& button = canvas.create(rage::UiElementType::Button, "Start");
+  button.position = {5.0F, 5.0F};
+  button.size = {80.0F, 30.0F};
+  const auto panelId = panel.id;
+  const auto buttonId = button.id;
+  assert(canvas.setParent(buttonId, panelId));
+  assert(canvas.hitTest({20.0F, 30.0F}) == buttonId);
+  assert(!canvas.setParent(panelId, buttonId));
+  assert(canvas.remove(panelId));
+  assert(canvas.elements().empty());
+}
+
+void testAssetCooker() {
+  const auto root = std::filesystem::temp_directory_path() / "rage_asset_cooker_test";
+  const auto source = root / "source.bin";
+  const auto output = root / "cooked";
+  std::filesystem::create_directories(root);
+  {
+    std::ofstream file(source, std::ios::binary);
+    file << "asset-data";
+  }
+  rage::AssetCooker cooker;
+  rage::CookedAsset result;
+  std::string error;
+  assert(cooker.cookFile(source, output, "models/test.bin", result, &error));
+  assert(std::filesystem::exists(result.destination));
+  assert(result.sizeBytes == 10);
+  assert(!cooker.cookFile(source, output, "../escape.bin", result, &error));
+  std::filesystem::remove_all(root);
+}
 
 void testFrameClock() {
   rage::FrameClock clock;
@@ -166,6 +218,8 @@ void testReplayAndProfiler() {
 } // namespace
 
 int main() {
+  testEcsAndUi();
+  testAssetCooker();
   testFrameClock();
   testJobSystem();
   testResourceManager();
