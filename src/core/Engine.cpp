@@ -1,6 +1,7 @@
 #include "core/Engine.hpp"
-#include <chrono>
 #include <iostream>
+
+#include <GLFW/glfw3.h>
 namespace rage {
 Engine::~Engine(){shutdown();}
 bool Engine::initialize(){
@@ -17,19 +18,38 @@ bool Engine::initialize(){
 }
 void Engine::run(){
  if(!initialized_)return;
- using Clock=std::chrono::steady_clock;auto previous=Clock::now();
+ clock_.reset();
  while(!window_.shouldClose()){
-  window_.pollEvents();const auto now=Clock::now();
-  const float dt=std::chrono::duration<float>(now-previous).count();previous=now;
-  graphics_.beginEditorFrame();editor_.render(scene_,graphics_.camera());
+  window_.pollEvents();
+  const float dt=clock_.tick();
+  input_.poll(window_.nativeHandle());
+  if(input_.keyPressed(GLFW_KEY_ESCAPE)){
+   glfwSetWindowShouldClose(window_.nativeHandle(),GLFW_TRUE);
+  }
+  {
+   ScopedProfileSample simulationSample(profiler_,"Engine Simulation");
+   physics_.step(dt);
+   scripts_.update(dt);
+  }
+  graphics_.beginEditorFrame();
+  editor_.render(scene_,graphics_.camera());
   const Entity* selected=scene_.findEntity(editor_.selectedEntity());
   const glm::vec3 focusPoint=selected?scene_.worldPosition(selected->id):glm::vec3(0.0F);
   const auto instances=scene_.renderInstances();
   if(!graphics_.drawFrame(window_.nativeHandle(),window_.consumeFramebufferResized(),dt,
-                          editor_.viewportHovered(),editor_.viewportAspect(),editor_.viewportRect(),focusPoint,instances,editor_.exposureEv())){
-   std::cerr<<"The Vulkan frame loop reported a fatal error.\n";break;}
+                          editor_.viewportHovered(),editor_.viewportAspect(),editor_.viewportRect(),
+                          focusPoint,instances,editor_.exposureEv())){
+   std::cerr<<"The Vulkan frame loop reported a fatal error.\\n";break;}
  }
  graphics_.waitIdle();
 }
-void Engine::shutdown(){graphics_.shutdown();window_.destroy();initialized_=false;}
+void Engine::shutdown(){
+  graphics_.shutdown();
+  audio_.stop();
+  jobs_.waitIdle();
+  jobs_.shutdown();
+  resources_.clear();
+  window_.destroy();
+  initialized_=false;
+}
 } // namespace rage
