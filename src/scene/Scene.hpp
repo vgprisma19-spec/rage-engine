@@ -55,6 +55,10 @@ struct MaterialComponent {
   float ambientOcclusion{1.0F};
   glm::vec3 emissiveColor{0.0F};
   float emissiveStrength{0.0F};
+  float clearcoat{0.0F};
+  float clearcoatRoughness{0.1F};
+  float wetness{0.0F};
+  float dustAmount{0.0F};
   std::string baseColorTexture;
   std::string normalTexture;
   std::string metallicRoughnessTexture;
