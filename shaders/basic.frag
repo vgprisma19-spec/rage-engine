@@ -3,6 +3,7 @@
 layout(location = 0) in vec3 vertexColor;
 layout(location = 1) in vec3 worldNormal;
 layout(location = 2) in vec3 worldPosition;
+layout(location = 3) in vec4 shadowPosition;
 layout(location = 0) out vec4 outColor;
 
 layout(set = 0, binding = 0, std140) uniform DrawData {
@@ -13,7 +14,10 @@ layout(set = 0, binding = 0, std140) uniform DrawData {
   vec4 lightDirectionIntensity;
   vec4 lightColor;
   vec4 cameraPosition;
+  mat4 lightViewProjection;
 } drawData;
+
+layout(set = 0, binding = 1) uniform sampler2D directionalShadowMap;
 
 const float PI = 3.14159265359;
 
@@ -35,9 +39,28 @@ vec3 fresnelSchlick(float cosine, vec3 f0) {
   return f0 + (1.0 - f0) * pow(clamp(1.0 - cosine, 0.0, 1.0), 5.0);
 }
 
+float calculateDirectionalShadow(vec4 lightPosition, vec3 normal, vec3 lightDirection) {
+  if (lightPosition.w <= 0.0) return 0.0;
+  vec3 projected = lightPosition.xyz / lightPosition.w;
+  vec2 uv = projected.xy * 0.5 + 0.5;
+  if (projected.z <= 0.0 || projected.z >= 1.0 ||
+      uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) return 0.0;
+
+  float bias = max(0.0007 * (1.0 - dot(normal, lightDirection)), 0.00008);
+  vec2 texelSize = 1.0 / vec2(textureSize(directionalShadowMap, 0));
+  float shadow = 0.0;
+  for (int x = -1; x <= 1; ++x) {
+    for (int y = -1; y <= 1; ++y) {
+      float closestDepth = texture(directionalShadowMap, uv + vec2(x, y) * texelSize).r;
+      shadow += projected.z - bias > closestDepth ? 1.0 : 0.0;
+    }
+  }
+  return shadow / 9.0;
+}
+
 vec3 shadePbr(vec3 base, vec3 normal, vec3 viewDirection,
               vec3 lightDirection, vec3 radiance,
-              float metallic, float roughness, float ao) {
+              float metallic, float roughness, float ao, float visibility) {
   vec3 halfway = normalize(viewDirection + lightDirection);
   float nDotL = max(dot(normal, lightDirection), 0.0);
   float nDotV = max(dot(normal, viewDirection), 0.0001);
@@ -51,7 +74,7 @@ vec3 shadePbr(vec3 base, vec3 normal, vec3 viewDirection,
                   max(4.0 * nDotV * max(nDotL, 0.0001), 0.001);
 
   vec3 diffuseWeight = (vec3(1.0) - fresnel) * (1.0 - metallic);
-  vec3 direct = (diffuseWeight * base / PI + specular) * radiance * nDotL;
+  vec3 direct = (diffuseWeight * base / PI + specular) * radiance * nDotL * visibility;
   vec3 ambient = base * (0.035 * ao);
   return ambient + direct;
 }
@@ -74,15 +97,17 @@ void main() {
   float roughness = clamp(drawData.materialParams.y, 0.04, 1.0);
   float ao = clamp(drawData.materialParams.z, 0.0, 1.0);
   int shadingModel = int(drawData.materialParams.w + 0.5);
+  float shadow = calculateDirectionalShadow(shadowPosition, normal, lightDirection);
+  float visibility = 1.0 - shadow;
 
   vec3 color;
   if (shadingModel == 1) {
-    color = shadeToon(base, normal, lightDirection, lightColor);
+    color = shadeToon(base, normal, lightDirection, lightColor) * mix(0.30, 1.0, visibility);
   } else if (shadingModel == 2) {
     color = base;
   } else {
     color = shadePbr(base, normal, viewDirection, lightDirection, lightColor,
-                     metallic, roughness, ao);
+                     metallic, roughness, ao, visibility);
   }
 
   color += drawData.emissiveData.rgb * max(drawData.emissiveData.w, 0.0);
