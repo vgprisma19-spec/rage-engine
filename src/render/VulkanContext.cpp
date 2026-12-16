@@ -104,8 +104,9 @@ struct alignas(16) DrawUniformData {
   std::array<glm::mat4, 3> lightViewProjection{
     glm::mat4(1.0F), glm::mat4(1.0F), glm::mat4(1.0F)};
   glm::vec4 shadowCascadeSplits{35.0F, 100.0F, 300.0F, 0.0F};
+  glm::vec4 surfaceParams{0.0F, 0.1F, 0.0F, 0.0F}; // clearcoat, coat roughness, wetness, dust
 };
-static_assert(sizeof(DrawUniformData) == 384,
+static_assert(sizeof(DrawUniformData) == 400,
               "Draw uniform block must match std140 shader layout.");
 
 struct SwapchainSupport {
@@ -772,6 +773,12 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
   };
   data.emissiveData = glm::vec4(instance.material.emissiveColor,
                                 instance.material.emissiveStrength);
+  data.surfaceParams = {
+    std::clamp(instance.material.clearcoat, 0.0F, 1.0F),
+    std::clamp(instance.material.clearcoatRoughness, 0.04F, 1.0F),
+    std::clamp(instance.material.wetness, 0.0F, 1.0F),
+    std::clamp(instance.material.dustAmount, 0.0F, 1.0F)
+  };
   data.lightDirectionIntensity = glm::vec4(
     instance.directionalLight.direction, instance.directionalLight.intensity);
   data.lightColor = glm::vec4(instance.directionalLight.color, instance.directionalLight.castShadows ? 1.0F : 0.0F);
