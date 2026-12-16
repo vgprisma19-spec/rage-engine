@@ -39,7 +39,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Script component registration and runtime execution.
 - Autosave and recovery for interrupted editing sessions.
 
-## Milestone 0.9 — Asset pipeline
+## Milestone 1.0 — Asset pipeline
 
 - Import pipeline for FBX, OBJ and glTF 2.0.
 - Texture import for common SDR image formats and HDR environment images.
@@ -48,7 +48,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Asynchronous import and GPU upload so large assets do not block the editor.
 - Validate import/export round-trips with sample assets and corrupted-file tests.
 
-## Milestone 1.0 — High-realism rendering
+## Milestone 1.1 — High-realism rendering
 
 - Metallic-roughness PBR material model.
 - Tangent space, normal maps, roughness/metallic/ambient-occlusion and emissive maps.
@@ -59,7 +59,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Reflection pipeline: start with robust screen-space/planar options and add hardware ray tracing only as an optional feature tier.
 - Temporal anti-aliasing and selected post-processing with quality settings.
 
-## Milestone 1.1 — Atmosphere, clouds and weather
+## Milestone 1.2 — Atmosphere, clouds and weather
 
 - Physically coherent clear-sky scattering and blue daytime sky.
 - Solar elevation, sunset, sunrise and moon/night cycle.
@@ -70,7 +70,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Temporal accumulation, shadowing and multiple-scattering approximations for volumetric clouds.
 - Low/medium/high/ultra quality tiers, memory budgets and performance telemetry.
 
-## Milestone 1.2 — Runtime and production tools
+## Milestone 1.3 — Runtime and production tools
 
 - Physics integration and collision debugging.
 - Skeletal animation and animation state tooling.
@@ -92,3 +92,13 @@ The baseline should remain usable without hardware ray tracing. Advanced effects
 ## Current limitation
 
 CI compilation does not prove correct visual output. Grid visibility, camera behavior, imported materials, lighting, cloud appearance and performance must be inspected in the running editor on physical PC hardware before being marked visually complete.
+
+## Open-world runtime direction
+
+The open-world requirements belong to systems that consume the scene and asset architecture but must not be coupled to the renderer:
+- **World streaming:** cell/sector manifests, spatial indexes, async disk-to-CPU loading, GPU residency budgets, prioritization by camera/player distance and predictable unload fences.
+- **Traffic and crowds:** lightweight simulation agents, LOD tiers, deterministic scheduling, navigation/road graphs and event-driven behavior; only nearby agents receive full animation/physics.
+- **Vehicle physics:** a dedicated physics layer for suspension, tire forces, traction, collision shapes and vehicle-specific constraints, independently testable from rendering.
+- **Combat and wanted response:** gameplay modules for perception, cover queries, factions, ballistic simulation and police response state machines.
+- **Missions/economy/persistence:** data-driven quest graphs, inventories, world-state save data and transactional save versioning.
+These are roadmap systems, not implemented in the current 0.9 renderer milestone.
