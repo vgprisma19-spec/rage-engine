@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RAGEEngine VERSION 0.10.0 LANGUAGES CXX)
+project(RAGEEngine VERSION 0.11.0 LANGUAGES CXX)
 include(CTest)
 option(RAGE_BUILD_EDITOR "Build the RAGE desktop editor" ON)
 option(RAGE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
@@ -62,10 +62,11 @@ add_library(rage_core
  src/render/Camera.cpp src/render/RenderGraph.cpp src/render/VulkanContext.cpp
  src/scene/Scene.cpp src/physics/PhysicsWorld.cpp src/animation/Animation.cpp
  src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp src/audio/AudioSystem.cpp
- src/network/UdpSocket.cpp src/localization/Localization.cpp src/debug/Profiler.cpp)
+ src/network/UdpSocket.cpp src/localization/Localization.cpp src/debug/Profiler.cpp
+ src/assets/AssetCooker.cpp src/ui/UiSystem.cpp src/debug/CrashReporter.cpp)
 add_dependencies(rage_core rage_shaders)
 target_include_directories(rage_core PUBLIC src)
-target_link_libraries(rage_core PUBLIC Vulkan::Vulkan glfw glm::glm rage_imgui nlohmann_json::nlohmann_json winmm ws2_32)
+target_link_libraries(rage_core PUBLIC Vulkan::Vulkan glfw glm::glm rage_imgui nlohmann_json::nlohmann_json winmm ws2_32 dbghelp)
 target_compile_definitions(rage_core PUBLIC GLFW_INCLUDE_VULKAN GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
 if(MSVC)
  target_compile_options(rage_core PRIVATE /W4 /permissive-)
@@ -114,7 +115,7 @@ if(BUILD_TESTING)
   src/debug/Profiler.cpp src/localization/Localization.cpp
   src/physics/PhysicsWorld.cpp src/animation/Animation.cpp
   src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp
-  src/resources/ResourceManager.cpp)
+  src/resources/ResourceManager.cpp src/assets/AssetCooker.cpp src/ui/UiSystem.cpp)
  target_include_directories(rage_foundation_tests PRIVATE src)
  target_link_libraries(rage_foundation_tests PRIVATE glm::glm glfw)
  if(MSVC)
