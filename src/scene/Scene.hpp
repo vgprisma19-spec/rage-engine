@@ -76,6 +76,14 @@ struct DirectionalLightComponent {
   bool castShadows{true};
 };
 
+struct RigidBodyComponent {
+  float mass{1.0F};
+  float radius{0.5F};
+  float restitution{0.05F};
+  glm::vec3 velocity{0.0F};
+  bool dynamic{true};
+};
+
 struct Entity {
   std::uint64_t id{0};
   std::string name;
@@ -87,6 +95,7 @@ struct Entity {
   std::optional<MaterialComponent> material;
   std::optional<CameraComponent> camera;
   std::optional<DirectionalLightComponent> directionalLight;
+  std::optional<RigidBodyComponent> rigidBody;
 };
 
 struct RenderInstance {
