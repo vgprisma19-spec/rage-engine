@@ -1,5 +1,6 @@
 #include "render/VulkanContext.hpp"
 #include "render/RenderGraph.hpp"
+#include "render/ViewFrustum.hpp"
 
 #include <imgui.h>
 #include <backends/imgui_impl_glfw.h>
@@ -1559,6 +1560,19 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
     viewportAspect > 0.01F ? viewportAspect : fallbackAspect);
   const VkDeviceSize vertexOffset = 0;
 
+  // Cull only camera-invisible geometry. The shadow pass still evaluates all casters,
+  // because objects outside the view can cast shadows into the visible camera frustum.
+  const ViewFrustum cameraFrustum(viewProjection);
+  std::vector<const RenderInstance*> visibleInstances;
+  visibleInstances.reserve(instances.size());
+  for (const auto& instance : instances) {
+    const glm::vec3 localMin = instance.mesh ? instance.mesh->boundsMin : glm::vec3(-1.0F);
+    const glm::vec3 localMax = instance.mesh ? instance.mesh->boundsMax : glm::vec3(1.0F);
+    if (cameraFrustum.intersects(ViewFrustum::transformBounds(localMin, localMax, instance.model))) {
+      visibleInstances.push_back(&instance);
+    }
+  }
+
   bool scenePassActive = false;
   bool presentationPassActive = false;
   RenderGraph frameGraph;
@@ -1619,7 +1633,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
      {"sceneDepth", RenderResourceAccess::Write},
      {"directionalShadowDepth", RenderResourceAccess::Read}},
     {"Directional Shadow Map"},
-    [this, commandBuffer, &instances, &scenePassActive, &viewport, &viewportScissor,
+    [this, commandBuffer, &visibleInstances, &scenePassActive, &viewport, &viewportScissor,
      viewProjection, vertexOffset, imageIndex]() {
       VkClearValue sceneClear[2]{};
       sceneClear[0].color = {{0.025F, 0.035F, 0.060F, 1.0F}};
@@ -1636,7 +1650,8 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
       vkCmdSetScissor(commandBuffer, 0, 1, &viewportScissor);
       vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline_);
-      for (const auto& instance : instances) {
+      for (const auto* instancePointer : visibleInstances) {
+        const auto& instance = *instancePointer;
         const auto uniform = drawUniformResources_.find(instance.entityId);
         if (uniform == drawUniformResources_.end()) return false;
         const TransformPushConstants transforms{viewProjection * instance.model};
