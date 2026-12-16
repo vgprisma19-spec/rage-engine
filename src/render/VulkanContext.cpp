@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -1910,8 +1911,6 @@ void VulkanContext::cleanupSwapchain() {
   swapchainImages_.clear();
   if (swapchain_ != VK_NULL_HANDLE) { vkDestroySwapchainKHR(device_, swapchain_, nullptr); swapchain_ = VK_NULL_HANDLE; }
 }
-
-bool VulkanContext::createImGuiDescriptorPool() {
 
 bool VulkanContext::createImGuiDescriptorPool() {
   const std::array<VkDescriptorPoolSize, 11> sizes{{
