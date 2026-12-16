@@ -78,7 +78,7 @@ int main() {
     requireNear(scene.worldPosition(childId), worldBeforeDelete,
                 "Deleting a parent must preserve the child's world transform.");
 
-    // Verify version-5 scene serialization keeps hierarchy, materials and rigid-body data.
+    // Verify version-6 scene serialization keeps hierarchy, layered materials and rigid-body data.
     auto& secondParent = scene.createEntity("Serialization Parent", rage::EntityKind::Empty);
     const std::uint64_t secondParentId = secondParent.id;
     secondParent.transform.position = {-5.0F, 1.0F, 8.0F};
@@ -87,6 +87,10 @@ int main() {
     materialChild.material->metallic = 0.63F;
     materialChild.material->roughness = 0.27F;
     materialChild.material->baseColor = {0.4F, 0.5F, 0.6F, 1.0F};
+    materialChild.material->clearcoat = 0.72F;
+    materialChild.material->clearcoatRoughness = 0.18F;
+    materialChild.material->wetness = 0.45F;
+    materialChild.material->dustAmount = 0.23F;
     const std::uint64_t materialChildId = materialChild.id;
     materialChild.rigidBody.emplace();
     materialChild.rigidBody->mass = 2.5F;
@@ -121,6 +125,11 @@ int main() {
     requireNear(loadedChild->material->baseColor,
                 glm::vec4(0.4F, 0.5F, 0.6F, 1.0F),
                 "Material base color must survive scene serialization.");
+    require(near(loadedChild->material->clearcoat, 0.72F) &&
+            near(loadedChild->material->clearcoatRoughness, 0.18F) &&
+            near(loadedChild->material->wetness, 0.45F) &&
+            near(loadedChild->material->dustAmount, 0.23F),
+            "Layered material and weather-response values must survive scene serialization.");
     require(loadedChild->rigidBody.has_value(),
             "Rigid Body component must survive scene serialization.");
     require(near(loadedChild->rigidBody->mass, 2.5F) &&
