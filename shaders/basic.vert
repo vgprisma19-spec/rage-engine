@@ -22,6 +22,7 @@ layout(set = 0, binding = 0, std140) uniform DrawData {
   vec4 cameraForward;
   mat4 lightViewProjection[3];
   vec4 shadowCascadeSplits;
+  vec4 surfaceParams; // clearcoat, coat roughness, wetness, dust
 } drawData;
 
 layout(push_constant) uniform TransformBlock {
