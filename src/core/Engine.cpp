@@ -11,7 +11,7 @@ bool Engine::initialize(){
  if(!window_.create("RAGE Engine | PC Editor",1600,900))return false;
  std::string crashError;
  if(!crashReporter_.install("CrashDumps",&crashError)){
-  std::cerr<<"Crash dump reporter unavailable: "<<crashError<<'\\n';
+  std::cerr<<"Crash dump reporter unavailable: "<<crashError<<'\n';
  }
  if(!graphics_.initialize(window_.nativeHandle())){
   std::cerr<<"Vulkan renderer initialization failed. Check the Vulkan SDK and GPU driver.\n";return false;}
