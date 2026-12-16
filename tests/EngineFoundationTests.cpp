@@ -25,7 +25,7 @@ namespace {
 
 #define CHECK(condition) do { \
   if (!(condition)) { \
-    std::cerr << "CHECK failed: " #condition << " at " << __FILE__ << ':' << __LINE__ << '\\n'; \
+    std::cerr << "CHECK failed: " #condition << " at " << __FILE__ << ':' << __LINE__ << '\n'; \
     std::abort(); \
   } \
 } while (false)
