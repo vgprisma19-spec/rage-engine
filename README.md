@@ -12,7 +12,7 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Recursive world transforms for rendering, selection outlines, picking and camera focus.
 - Inspector controls for entity identity, local transform, visibility and component properties, including base color, metallic, roughness, AO, emissive and texture references.
 - Content Browser categories for Textures, Models, Scripts and Presets.
-- Versioned .ragescene scene save/load (format v5, including Rigid Body properties; older formats v1–v4 remain supported).
+- Versioned .ragescene scene save/load (format v6, including layered material properties and Rigid Body data; formats v1–v5 remain supported).
 - Data-driven Render Graph that validates resource dependencies and schedules frame passes.
 - Per-entity, per-frame Vulkan uniform descriptors for material and lighting data.
 - Per-material shading selection: direct-lit PBR, three-band Toon and Unlit.
