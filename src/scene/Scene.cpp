@@ -378,6 +378,8 @@ std::vector<RenderInstance> Scene::renderInstances() const {
     instance.material.baseColor.g *= entity.meshRenderer->tint.g;
     instance.material.baseColor.b *= entity.meshRenderer->tint.b;
     instance.directionalLight = sceneLight;
+    instance.castShadows = entity.meshRenderer->castShadows;
+    instance.receiveShadows = entity.meshRenderer->receiveShadows;
     result.push_back(std::move(instance));
   }
   return result;
