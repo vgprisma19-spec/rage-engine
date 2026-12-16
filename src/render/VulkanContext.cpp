@@ -1095,28 +1095,71 @@ bool VulkanContext::createToneMappingPipeline() {
 bool VulkanContext::createShadowResources() {
   if (shadowImage_ != VK_NULL_HANDLE) return true;
   VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-  image.imageType = VK_IMAGE_TYPE_2D; image.extent = {shadowExtent_.width, shadowExtent_.height, 1};
-  image.mipLevels = 1; image.arrayLayers = 1; image.format = depthFormat_;
-  image.tiling = VK_IMAGE_TILING_OPTIMAL; image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  image.imageType = VK_IMAGE_TYPE_2D;
+  image.extent = {shadowExtent_.width, shadowExtent_.height, 1};
+  image.mipLevels = 1;
+  image.arrayLayers = kShadowCascadeCount;
+  image.format = depthFormat_;
+  image.tiling = VK_IMAGE_TILING_OPTIMAL;
+  image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
   image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-  image.samples = VK_SAMPLE_COUNT_1_BIT; image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-  if (!checkVk(vkCreateImage(device_, &image, nullptr, &shadowImage_), "vkCreateImage(shadow)")) return false;
-  VkMemoryRequirements req{}; vkGetImageMemoryRequirements(device_, shadowImage_, &req);
-  VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO}; allocation.allocationSize = req.size;
-  try { allocation.memoryTypeIndex = findMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); }
-  catch (const std::exception& error) { std::cerr << error.what() << '\\n'; return false; }
-  if (!checkVk(vkAllocateMemory(device_, &allocation, nullptr, &shadowImageMemory_), "vkAllocateMemory(shadow)")) return false;
-  if (!checkVk(vkBindImageMemory(device_, shadowImage_, shadowImageMemory_, 0), "vkBindImageMemory(shadow)")) return false;
-  if (!createImageView(shadowImage_, depthFormat_, VK_IMAGE_ASPECT_DEPTH_BIT, shadowImageView_)) return false;
+  image.samples = VK_SAMPLE_COUNT_1_BIT;
+  image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  if (!checkVk(vkCreateImage(device_, &image, nullptr, &shadowImage_), "vkCreateImage(CSM array)")) return false;
+
+  VkMemoryRequirements requirements{};
+  vkGetImageMemoryRequirements(device_, shadowImage_, &requirements);
+  VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+  allocation.allocationSize = requirements.size;
+  try {
+    allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\\n';
+    return false;
+  }
+  if (!checkVk(vkAllocateMemory(device_, &allocation, nullptr, &shadowImageMemory_), "vkAllocateMemory(CSM)")) return false;
+  if (!checkVk(vkBindImageMemory(device_, shadowImage_, shadowImageMemory_, 0), "vkBindImageMemory(CSM)")) return false;
+
+  VkImageViewCreateInfo arrayView{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  arrayView.image = shadowImage_;
+  arrayView.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+  arrayView.format = depthFormat_;
+  arrayView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+  arrayView.subresourceRange.baseMipLevel = 0;
+  arrayView.subresourceRange.levelCount = 1;
+  arrayView.subresourceRange.baseArrayLayer = 0;
+  arrayView.subresourceRange.layerCount = kShadowCascadeCount;
+  if (!checkVk(vkCreateImageView(device_, &arrayView, nullptr, &shadowImageView_),
+               "vkCreateImageView(CSM array)")) return false;
+
+  for (std::uint32_t cascade = 0; cascade < kShadowCascadeCount; ++cascade) {
+    VkImageViewCreateInfo layerView{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    layerView.image = shadowImage_;
+    layerView.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    layerView.format = depthFormat_;
+    layerView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    layerView.subresourceRange.baseMipLevel = 0;
+    layerView.subresourceRange.levelCount = 1;
+    layerView.subresourceRange.baseArrayLayer = cascade;
+    layerView.subresourceRange.layerCount = 1;
+    if (!checkVk(vkCreateImageView(device_, &layerView, nullptr, &shadowCascadeViews_[cascade]),
+                 "vkCreateImageView(CSM layer)")) return false;
+  }
+
   VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-  sampler.magFilter = VK_FILTER_NEAREST; sampler.minFilter = VK_FILTER_NEAREST;
+  sampler.magFilter = VK_FILTER_NEAREST;
+  sampler.minFilter = VK_FILTER_NEAREST;
   sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
   sampler.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
   sampler.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
   sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
-  sampler.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE; sampler.minLod = 0.0F; sampler.maxLod = 0.0F;
-  return checkVk(vkCreateSampler(device_, &sampler, nullptr, &shadowSampler_), "vkCreateSampler(shadow)");
+  sampler.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+  sampler.minLod = 0.0F;
+  sampler.maxLod = 0.0F;
+  return checkVk(vkCreateSampler(device_, &sampler, nullptr, &shadowSampler_), "vkCreateSampler(CSM)");
 }
+
+
 
 bool VulkanContext::createShadowRenderPass() {
   VkAttachmentDescription attachment{};
@@ -1146,11 +1189,21 @@ bool VulkanContext::createShadowRenderPass() {
 }
 
 bool VulkanContext::createShadowFramebuffer() {
-  VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-  info.renderPass = shadowRenderPass_; info.attachmentCount = 1; info.pAttachments = &shadowImageView_;
-  info.width = shadowExtent_.width; info.height = shadowExtent_.height; info.layers = 1;
-  return checkVk(vkCreateFramebuffer(device_, &info, nullptr, &shadowFramebuffer_), "vkCreateFramebuffer(shadow)");
+  for (std::uint32_t cascade = 0; cascade < kShadowCascadeCount; ++cascade) {
+    VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    info.renderPass = shadowRenderPass_;
+    info.attachmentCount = 1;
+    info.pAttachments = &shadowCascadeViews_[cascade];
+    info.width = shadowExtent_.width;
+    info.height = shadowExtent_.height;
+    info.layers = 1;
+    if (!checkVk(vkCreateFramebuffer(device_, &info, nullptr, &shadowFramebuffers_[cascade]),
+                 "vkCreateFramebuffer(CSM layer)")) return false;
+  }
+  return true;
 }
+
+
 
 bool VulkanContext::createShadowPipeline() {
   std::vector<std::uint32_t> code;
