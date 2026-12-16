@@ -1259,43 +1259,88 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
   const VkDeviceSize vertexOffset = 0;
-
   const float fallbackAspect = static_cast<float>(swapchainExtent_.width) /
                                 static_cast<float>(std::max(swapchainExtent_.height, 1U));
   const glm::mat4 viewProjection = camera_.viewProjection(
     viewportAspect > 0.01F ? viewportAspect : fallbackAspect);
-  for (const auto& instance : instances) {
-    const TransformPushConstants transforms{viewProjection * instance.model, instance.model};
-    vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
-                       0, sizeof(TransformPushConstants), &transforms);
 
-    if (instance.mesh) {
-      const auto meshBuffers = importedMeshBuffers_.find(instance.entityId);
-      if (meshBuffers == importedMeshBuffers_.end()) continue;
-      const VkDeviceSize importedOffset = 0;
-      vkCmdBindVertexBuffers(commandBuffer, 0, 1, &meshBuffers->second.vertex, &importedOffset);
-      vkCmdBindIndexBuffer(commandBuffer, meshBuffers->second.index, 0, VK_INDEX_TYPE_UINT32);
-      vkCmdDrawIndexed(commandBuffer, meshBuffers->second.indexCount, 1, 0, 0, 0);
-    } else {
-      vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
-      vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
-      vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
+  RenderGraph frameGraph;
+  if (!frameGraph.addPass({
+    "Opaque Geometry",
+    {{"sceneColor", RenderResourceAccess::Write},
+     {"sceneDepth", RenderResourceAccess::Write}},
+    {},
+    [this, commandBuffer, &instances, viewProjection, vertexOffset]() {
+      for (const auto& instance : instances) {
+        const auto uniform = drawUniformResources_.find(instance.entityId);
+        if (uniform == drawUniformResources_.end()) return false;
+
+        const TransformPushConstants transforms{viewProjection * instance.model};
+        vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
+                           0, sizeof(TransformPushConstants), &transforms);
+        const VkDescriptorSet drawSet = uniform->second.descriptorSets[currentFrame_];
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                pipelineLayout_, 0, 1, &drawSet, 0, nullptr);
+
+        if (instance.mesh) {
+          const auto meshBuffers = importedMeshBuffers_.find(instance.entityId);
+          if (meshBuffers == importedMeshBuffers_.end()) return false;
+          const VkDeviceSize importedOffset = 0;
+          vkCmdBindVertexBuffers(commandBuffer, 0, 1,
+                                 &meshBuffers->second.vertex, &importedOffset);
+          vkCmdBindIndexBuffer(commandBuffer, meshBuffers->second.index, 0,
+                               VK_INDEX_TYPE_UINT32);
+          vkCmdDrawIndexed(commandBuffer, meshBuffers->second.indexCount, 1, 0, 0, 0);
+        } else {
+          vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
+          vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+          vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
+        }
+      }
+
+      const auto gridUniform = drawUniformResources_.find(0);
+      if (gridIndexCount_ > 0 && gridUniform != drawUniformResources_.end()) {
+        const TransformPushConstants gridTransforms{viewProjection};
+        vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
+                           0, sizeof(TransformPushConstants), &gridTransforms);
+        const VkDescriptorSet gridSet = gridUniform->second.descriptorSets[currentFrame_];
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                pipelineLayout_, 0, 1, &gridSet, 0, nullptr);
+        vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
+        vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+        vkCmdDrawIndexed(commandBuffer, gridIndexCount_, 1, gridFirstIndex_,
+                         static_cast<std::int32_t>(gridVertexOffset_), 0);
+      }
+      return true;
     }
+  })) {
+    std::cerr << "Could not add opaque geometry pass to the render graph.\n";
+    return false;
   }
 
-  if (gridIndexCount_ > 0) {
-    const glm::mat4 identity{1.0F};
-    const TransformPushConstants gridTransforms{viewProjection, identity};
-    vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
-                       0, sizeof(TransformPushConstants), &gridTransforms);
-    vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
-    vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
-    vkCmdDrawIndexed(commandBuffer, gridIndexCount_, 1, gridFirstIndex_,
-                     static_cast<std::int32_t>(gridVertexOffset_), 0);
+  if (!frameGraph.addPass({
+    "Editor Overlay",
+    {{"sceneColor", RenderResourceAccess::ReadWrite}},
+    {"Opaque Geometry"},
+    [commandBuffer]() {
+      if (imguiVulkanInitialized_) {
+        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
+      }
+      return true;
+    }
+  })) {
+    std::cerr << "Could not add editor overlay pass to the render graph.\n";
+    return false;
   }
 
-  if (imguiVulkanInitialized_) {
-    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
+  std::string graphError;
+  if (!frameGraph.compile(&graphError)) {
+    std::cerr << "Render graph compilation failed: " << graphError << '\n';
+    return false;
+  }
+  if (!frameGraph.execute(&graphError)) {
+    std::cerr << "Render graph execution failed: " << graphError << '\n';
+    return false;
   }
 
   vkCmdEndRenderPass(commandBuffer);
