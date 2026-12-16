@@ -8,6 +8,7 @@
 #include "render/VulkanContext.hpp"
 #include "render/RenderGraph.hpp"
 #include "render/ViewFrustum.hpp"
+#include "render/EnvironmentMap.hpp"
 
 #include <imgui.h>
 #include <backends/imgui_impl_glfw.h>
