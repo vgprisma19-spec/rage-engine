@@ -758,6 +758,33 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         trackLastItem(before, changed);
       }
 
+      ImGui::Separator();
+      ImGui::TextDisabled("LAYERED SURFACE / WEATHER RESPONSE");
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Clearcoat",
+          &entity->material->clearcoat, 0.0F, 1.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Clearcoat Roughness",
+          &entity->material->clearcoatRoughness, 0.04F, 1.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Wetness",
+          &entity->material->wetness, 0.0F, 1.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Dust",
+          &entity->material->dustAmount, 0.0F, 1.0F);
+        trackLastItem(before, changed);
+      }
+
       const auto editTexturePath = [this, &scene, &trackLastItem](const char* label, std::string& path) {
         std::array<char, 512> buffer{};
         const auto length = (std::min)(path.size(), buffer.size() - 1);
@@ -773,7 +800,7 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       editTexturePath("Occlusion Texture", entity->material->occlusionTexture);
       editTexturePath("Emissive Texture", entity->material->emissiveTexture);
 
-      ImGui::TextWrapped("Material values are stored in the scene; PBR shading and texture sampling will be connected in the renderer milestone.");
+      ImGui::TextWrapped("Clearcoat and weather-response values are evaluated by the PBR shader. Texture paths are stored in the scene, but GPU texture loading and sampling are still in development.");
       if (ImGui::SmallButton("Remove Material")) {
         const SceneSnapshot before = scene.snapshot();
         entity->material.reset();
