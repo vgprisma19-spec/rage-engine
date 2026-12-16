@@ -1,4 +1,4 @@
-# RAGE Engine — PC Edition 0.8 (Scene Components and Hierarchy)
+# RAGE Engine — PC Edition 0.9 (Modular Rendering Foundation)
 
 RAGE is an independent native Windows game-engine project inspired by the ambition of large open-world rendering technology. Its PC runtime and editor are being designed around C++20 and Vulkan. The goal is a scalable high-realism renderer, not a mobile renderer stretched to a desktop window.
 
@@ -12,7 +12,11 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Recursive world transforms for rendering, selection outlines, picking and camera focus.
 - Inspector controls for entity identity, local transform, visibility and component properties, including base color, metallic, roughness, AO, emissive and texture references.
 - Content Browser categories for Textures, Models, Scripts and Presets.
-- Versioned .ragescene scene save/load.
+- Versioned .ragescene scene save/load (format v4).
+- Data-driven Render Graph that validates resource dependencies and schedules frame passes.
+- Per-entity, per-frame Vulkan uniform descriptors for material and lighting data.
+- Per-material shading selection: direct-lit PBR, three-band Toon and Unlit.
+- Scene directional-light data is passed to the draw pipeline.
 - Free-fly, orbit, pan, focus and wheel-zoom camera navigation.
 - Scene rendering is clipped to the editor viewport's actual framebuffer rectangle.
 - Procedural 3D ground grid and colored world axes (X red, Y green, Z blue).
@@ -44,6 +48,7 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Enable **SNAP** to quantize translation, rotation or scale using the visible step value.
 - The Inspector remains synchronized with the selected entity's transform.
 - **Ctrl+Z / Ctrl+Y:** undo / redo gizmo edits, Inspector edits, entity create/delete and OBJ import operations.
+- **Material → Shading Model:** choose PBR, TOON or UNLIT for each mesh.
 - In Content Browser → MODELS, choose **IMPORT OBJ** to copy a Wavefront OBJ into `Assets/Models` and create a scene entity.
 - Imported OBJ meshes are rendered with dedicated Vulkan vertex/index buffers and selected by ray/triangle intersection.
 
@@ -63,13 +68,16 @@ Keep the generated shaders folder beside RAGEEditor.exe.
 
 1. **Scene/components foundation:** Transform, Mesh Renderer, Camera and Directional Light components; parent/child transforms and versioned scene serialization.
 2. **Asset pipeline:** extend OBJ with FBX, glTF 2.0, texture and material import, caching and safe error reporting.
-3. **High-realism renderer:** metallic-roughness PBR, normal maps, HDR, image-based lighting, shadow maps, reflections and temporal post-processing.
-4. **Atmosphere and weather:** physically-based blue daytime sky, physically dark night exposure, fog controls, dynamic weather and a Vulkan implementation of the RAGE volumetric-cloud system.
-5. **Engine runtime:** physics, animation, audio, scripting runtime, profiling and project packaging.
+3. **Render Graph and shading:** resource-backed HDR passes, shadows, outlines, transparency, compute effects and per-camera render settings.
+4. **Lighting and post-processing:** image-based lighting, global illumination, reflections, tone mapping, bloom, depth of field and color grading.
+5. **Atmosphere and weather:** physically-based blue daytime sky, physically dark night exposure, fog controls, dynamic weather and the RAGE volumetric-cloud system.
+6. **Open-world runtime:** world-cell streaming, asynchronous asset residency, physics/vehicle simulation, AI crowds/traffic, missions, inventory and persistence.
 
 ## Honest implementation status
 
-The grid and axes are real generated 3D geometry and the scene draw is clipped to the viewport. The initial component model and parent/child transforms are implemented, including drag-and-drop parenting and world-transform preservation. A PBR-ready Material component stores metallic/roughness, base color, AO, emissive and texture references, but the current shader does not yet render these parameters. The OBJ importer is implemented; FBX, glTF, MTL/material extraction and texture loading are not. PBR shading, shadow maps, reflections, sky, weather and volumetric clouds remain future renderer work. Scripts, UI, Effects, Audio and Config tabs are organizational placeholders.
+The current forward Vulkan path now consumes per-entity material and directional-light data. PBR uses a direct-light Cook-Torrance/GGX BRDF approximation with a small ambient term; it does not yet include image-based lighting or global illumination. Toon uses three hard diffuse bands, and Unlit bypasses direct lighting. The frame Render Graph currently schedules opaque scene geometry and the editor overlay inside the existing Vulkan render pass; its resource dependency model is in place, but separate HDR/depth/compute render targets and post-processing passes are not implemented yet.
+
+Material texture paths are stored but texture loading/sampling is not implemented. Transparency, outlines, shadow maps, reflections, HDR tone mapping, bloom, depth of field, global illumination, sky, weather and volumetric clouds remain future renderer systems. The OBJ importer is implemented; FBX, glTF and MTL extraction are not. The component and parent/child scene foundation remains independent of visual style. Scripts, UI, Effects, Audio and Config tabs are organizational placeholders.
 
 The mobile Phase 4.2 graphics archive is a reference for porting the atmosphere/cloud subsystem. It is not the complete old mobile editor and its Android/OpenGL ES runtime is not reused as the PC renderer.
 
