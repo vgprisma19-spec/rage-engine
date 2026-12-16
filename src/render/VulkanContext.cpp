@@ -84,6 +84,13 @@ struct TransformPushConstants {
 static_assert(sizeof(TransformPushConstants) == 64,
               "Transform push constants must fit Vulkan's guaranteed 128-byte limit.");
 
+struct ToneMapPushConstants {
+  std::int32_t swapchainIsSrgb{1};
+  float exposureMultiplier{1.0F};
+};
+static_assert(sizeof(ToneMapPushConstants) == 8,
+              "Tone-mapping push constants must match the fragment shader.");
+
 struct alignas(16) DrawUniformData {
   glm::mat4 model{1.0F};
   glm::vec4 baseColor{1.0F};
@@ -1073,7 +1080,7 @@ bool VulkanContext::createToneMappingPipeline() {
   const std::array dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
   VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
   dynamic.dynamicStateCount = static_cast<std::uint32_t>(dynamicStates.size()); dynamic.pDynamicStates = dynamicStates.data();
-  VkPushConstantRange push{}; push.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; push.size = sizeof(std::int32_t);
+  VkPushConstantRange push{}; push.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT; push.size = sizeof(ToneMapPushConstants);
   VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   layout.setLayoutCount = 1; layout.pSetLayouts = &toneMapDescriptorSetLayout_;
   layout.pushConstantRangeCount = 1; layout.pPushConstantRanges = &push;
@@ -1517,7 +1524,7 @@ bool VulkanContext::createSyncObjects() {
 
 bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint32_t imageIndex,
                                          float viewportAspect, const glm::vec4& viewportRect,
-                                         std::span<const RenderInstance> instances) {
+                                         std::span<const RenderInstance> instances, float exposureEv) {
   VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   if (!checkVk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer")) return false;
 
@@ -1560,43 +1567,45 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
     {{"directionalShadowDepth", RenderResourceAccess::Write}},
     {},
     [this, commandBuffer, &instances, vertexOffset]() {
-      VkClearValue shadowClear{};
-      shadowClear.depthStencil = {1.0F, 0};
-      VkRenderPassBeginInfo shadowInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-      shadowInfo.renderPass = shadowRenderPass_;
-      shadowInfo.framebuffer = shadowFramebuffer_;
-      shadowInfo.renderArea.offset = {0, 0};
-      shadowInfo.renderArea.extent = shadowExtent_;
-      shadowInfo.clearValueCount = 1;
-      shadowInfo.pClearValues = &shadowClear;
-      vkCmdBeginRenderPass(commandBuffer, &shadowInfo, VK_SUBPASS_CONTENTS_INLINE);
-      VkViewport shadowViewport{0.0F, 0.0F,
-        static_cast<float>(shadowExtent_.width), static_cast<float>(shadowExtent_.height), 0.0F, 1.0F};
-      VkRect2D shadowScissor{{0, 0}, shadowExtent_};
-      vkCmdSetViewport(commandBuffer, 0, 1, &shadowViewport);
-      vkCmdSetScissor(commandBuffer, 0, 1, &shadowScissor);
-      vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipeline_);
-      for (const auto& instance : instances) {
-        const TransformPushConstants transform{shadowViewProjection_ * instance.model};
-        vkCmdPushConstants(commandBuffer, shadowPipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
-                           0, sizeof(TransformPushConstants), &transform);
-        if (instance.mesh) {
-          const auto mesh = importedMeshBuffers_.find(instance.entityId);
-          if (mesh == importedMeshBuffers_.end()) {
-            vkCmdEndRenderPass(commandBuffer);
-            return false;
+      for (std::uint32_t cascade = 0; cascade < kShadowCascadeCount; ++cascade) {
+        VkClearValue shadowClear{};
+        shadowClear.depthStencil = {1.0F, 0};
+        VkRenderPassBeginInfo shadowInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        shadowInfo.renderPass = shadowRenderPass_;
+        shadowInfo.framebuffer = shadowFramebuffers_[cascade];
+        shadowInfo.renderArea.offset = {0, 0};
+        shadowInfo.renderArea.extent = shadowExtent_;
+        shadowInfo.clearValueCount = 1;
+        shadowInfo.pClearValues = &shadowClear;
+        vkCmdBeginRenderPass(commandBuffer, &shadowInfo, VK_SUBPASS_CONTENTS_INLINE);
+        VkViewport shadowViewport{0.0F, 0.0F,
+          static_cast<float>(shadowExtent_.width), static_cast<float>(shadowExtent_.height), 0.0F, 1.0F};
+        VkRect2D shadowScissor{{0, 0}, shadowExtent_};
+        vkCmdSetViewport(commandBuffer, 0, 1, &shadowViewport);
+        vkCmdSetScissor(commandBuffer, 0, 1, &shadowScissor);
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipeline_);
+        for (const auto& instance : instances) {
+          const TransformPushConstants transform{shadowViewProjections_[cascade] * instance.model};
+          vkCmdPushConstants(commandBuffer, shadowPipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
+                             0, sizeof(TransformPushConstants), &transform);
+          if (instance.mesh) {
+            const auto mesh = importedMeshBuffers_.find(instance.entityId);
+            if (mesh == importedMeshBuffers_.end()) {
+              vkCmdEndRenderPass(commandBuffer);
+              return false;
+            }
+            const VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(commandBuffer, 0, 1, &mesh->second.vertex, &offset);
+            vkCmdBindIndexBuffer(commandBuffer, mesh->second.index, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(commandBuffer, mesh->second.indexCount, 1, 0, 0, 0);
+          } else {
+            vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
+            vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+            vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
           }
-          const VkDeviceSize offset = 0;
-          vkCmdBindVertexBuffers(commandBuffer, 0, 1, &mesh->second.vertex, &offset);
-          vkCmdBindIndexBuffer(commandBuffer, mesh->second.index, 0, VK_INDEX_TYPE_UINT32);
-          vkCmdDrawIndexed(commandBuffer, mesh->second.indexCount, 1, 0, 0, 0);
-        } else {
-          vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
-          vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
-          vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
         }
+        vkCmdEndRenderPass(commandBuffer);
       }
-      vkCmdEndRenderPass(commandBuffer);
       return true;
     }
   })) {
@@ -1675,7 +1684,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
      {"presentColor", RenderResourceAccess::Write}},
     {"Opaque Geometry"},
     [this, commandBuffer, imageIndex, &viewport, &viewportScissor,
-     &scenePassActive, &presentationPassActive]() {
+     &scenePassActive, &presentationPassActive, exposureEv]() {
       vkCmdEndRenderPass(commandBuffer);
       scenePassActive = false;
       VkClearValue clear{};
@@ -1696,9 +1705,12 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       const VkDescriptorSet toneSet = toneMapDescriptorSets_[imageIndex];
       vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                               toneMapPipelineLayout_, 0, 1, &toneSet, 0, nullptr);
-      const std::int32_t isSrgb = swapchainIsSrgb_ ? 1 : 0;
+      const ToneMapPushConstants toneSettings{
+        swapchainIsSrgb_ ? 1 : 0,
+        std::exp2(std::clamp(exposureEv, -10.0F, 10.0F))
+      };
       vkCmdPushConstants(commandBuffer, toneMapPipelineLayout_, VK_SHADER_STAGE_FRAGMENT_BIT,
-                         0, sizeof(isSrgb), &isSrgb);
+                         0, sizeof(ToneMapPushConstants), &toneSettings);
       vkCmdDraw(commandBuffer, 3, 1, 0, 0);
       return true;
     }
@@ -1737,7 +1749,8 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
 
 bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float deltaSeconds,
                               bool viewportHovered, float viewportAspect, const glm::vec4& viewportRect,
-                              const glm::vec3& focusPoint, std::span<const RenderInstance> instances) {
+                              const glm::vec3& focusPoint, std::span<const RenderInstance> instances,
+                              float exposureEv) {
   if (!initialized_) return false;
   const ImGuiIO& io = ImGui::GetIO();
   const bool allowKeyboard = viewportHovered && !io.WantTextInput;
@@ -1899,7 +1912,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float
 
   if (!checkVk(vkResetFences(device_, 1, &inFlightFences_[currentFrame_]), "vkResetFences")) return false;
   if (!checkVk(vkResetCommandBuffer(commandBuffers_[currentFrame_], 0), "vkResetCommandBuffer")) return false;
-  if (!recordCommandBuffer(commandBuffers_[currentFrame_], imageIndex, viewportAspect, viewportRect, instances)) return false;
+  if (!recordCommandBuffer(commandBuffers_[currentFrame_], imageIndex, viewportAspect, viewportRect, instances, exposureEv)) return false;
 
   const VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
   VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
