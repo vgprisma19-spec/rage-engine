@@ -104,6 +104,8 @@ struct RenderInstance {
   std::shared_ptr<const MeshGeometry> mesh;
   MaterialComponent material;
   DirectionalLightComponent directionalLight;
+  bool castShadows{true};
+  bool receiveShadows{true};
 };
 
 struct SceneSnapshot {
