@@ -892,7 +892,9 @@ VkFormat VulkanContext::findDepthFormat() const {
   for (const auto format : candidates) {
     VkFormatProperties properties{};
     vkGetPhysicalDeviceFormatProperties(physicalDevice_, format, &properties);
-    if ((properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0) {
+    constexpr VkFormatFeatureFlags required = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                                               VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if ((properties.optimalTilingFeatures & required) == required) {
       return format;
     }
   }
@@ -1490,6 +1492,8 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
     viewportAspect > 0.01F ? viewportAspect : fallbackAspect);
   const VkDeviceSize vertexOffset = 0;
 
+  bool scenePassActive = false;
+  bool presentationPassActive = false;
   RenderGraph frameGraph;
   if (!frameGraph.addPass({
     "Directional Shadow Map",
@@ -1546,7 +1550,22 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
      {"sceneDepth", RenderResourceAccess::Write},
      {"directionalShadowDepth", RenderResourceAccess::Read}},
     {"Directional Shadow Map"},
-    [this, commandBuffer, &instances, viewProjection, vertexOffset]() {
+    [this, commandBuffer, &instances, &scenePassActive, &viewport, &viewportScissor,
+     viewProjection, vertexOffset, imageIndex]() {
+      VkClearValue sceneClear[2]{};
+      sceneClear[0].color = {{0.025F, 0.035F, 0.060F, 1.0F}};
+      sceneClear[1].depthStencil = {1.0F, 0};
+      VkRenderPassBeginInfo sceneInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+      sceneInfo.renderPass = sceneRenderPass_;
+      sceneInfo.framebuffer = sceneFramebuffers_[imageIndex];
+      sceneInfo.renderArea.offset = {0, 0};
+      sceneInfo.renderArea.extent = swapchainExtent_;
+      sceneInfo.clearValueCount = 2;
+      sceneInfo.pClearValues = sceneClear;
+      vkCmdBeginRenderPass(commandBuffer, &sceneInfo, VK_SUBPASS_CONTENTS_INLINE);
+      scenePassActive = true;
+      vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+      vkCmdSetScissor(commandBuffer, 0, 1, &viewportScissor);
       vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline_);
       for (const auto& instance : instances) {
         const auto uniform = drawUniformResources_.find(instance.entityId);
@@ -1590,14 +1609,15 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
     return false;
   }
 
-  bool presentationPassActive = false;
   if (!frameGraph.addPass({
     "ACES Tone Mapping",
     {{"hdrSceneColor", RenderResourceAccess::Read},
      {"presentColor", RenderResourceAccess::Write}},
     {"Opaque Geometry"},
-    [this, commandBuffer, imageIndex, &viewport, &viewportScissor, &presentationPassActive]() {
+    [this, commandBuffer, imageIndex, &viewport, &viewportScissor,
+     &scenePassActive, &presentationPassActive]() {
       vkCmdEndRenderPass(commandBuffer);
+      scenePassActive = false;
       VkClearValue clear{};
       clear.color = {{0.012F, 0.016F, 0.026F, 1.0F}};
       VkRenderPassBeginInfo presentInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -1645,24 +1665,10 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
     return false;
   }
 
-  VkClearValue sceneClear[2]{};
-  sceneClear[0].color = {{0.025F, 0.035F, 0.060F, 1.0F}};
-  sceneClear[1].depthStencil = {1.0F, 0};
-  VkRenderPassBeginInfo sceneInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-  sceneInfo.renderPass = sceneRenderPass_;
-  sceneInfo.framebuffer = sceneFramebuffers_[imageIndex];
-  sceneInfo.renderArea.offset = {0, 0};
-  sceneInfo.renderArea.extent = swapchainExtent_;
-  sceneInfo.clearValueCount = 2;
-  sceneInfo.pClearValues = sceneClear;
-  vkCmdBeginRenderPass(commandBuffer, &sceneInfo, VK_SUBPASS_CONTENTS_INLINE);
-  vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
-  vkCmdSetScissor(commandBuffer, 0, 1, &viewportScissor);
-
   if (!frameGraph.execute(&graphError)) {
     std::cerr << "Render graph execution failed: " << graphError << '\\n';
     if (presentationPassActive) vkCmdEndRenderPass(commandBuffer);
-    else vkCmdEndRenderPass(commandBuffer);
+    else if (scenePassActive) vkCmdEndRenderPass(commandBuffer);
     return false;
   }
   vkCmdEndRenderPass(commandBuffer);
@@ -1819,11 +1825,13 @@ bool VulkanContext::recreateSwapchain(GLFWwindow* window) {
   }
   if (glfwWindowShouldClose(window) == GLFW_TRUE) return true;
   if (!checkVk(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle(swapchain resize)")) return false;
-
   shutdownImGuiRenderer();
   cleanupSwapchain();
-  const bool recreated = createSwapchain(window) && createImageViews() && createDepthResources() &&
-                         createRenderPass() && createGraphicsPipeline() && createFramebuffers();
+  const bool recreated =
+    createSwapchain(window) && createImageViews() && createDepthResources() &&
+    createHdrResources() && createRenderPass() && createFramebuffers() &&
+    createSceneFramebuffers() && createGraphicsPipeline() &&
+    createToneMappingResources() && createToneMappingPipeline();
   return recreated && initializeImGuiRenderer();
 }
 
@@ -1845,37 +1853,65 @@ void VulkanContext::cleanupDepthResources() {
   depthFormat_ = VK_FORMAT_UNDEFINED;
 }
 
-void VulkanContext::cleanupSwapchain() {
-  for (const auto framebuffer : swapchainFramebuffers_) {
-    if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
+void VulkanContext::cleanupHdrResources() {
+  if (toneMapDescriptorPool_ != VK_NULL_HANDLE) {
+    vkDestroyDescriptorPool(device_, toneMapDescriptorPool_, nullptr);
+    toneMapDescriptorPool_ = VK_NULL_HANDLE;
   }
+  toneMapDescriptorSets_.clear();
+  if (toneMapDescriptorSetLayout_ != VK_NULL_HANDLE) {
+    vkDestroyDescriptorSetLayout(device_, toneMapDescriptorSetLayout_, nullptr);
+    toneMapDescriptorSetLayout_ = VK_NULL_HANDLE;
+  }
+  if (hdrSampler_ != VK_NULL_HANDLE) {
+    vkDestroySampler(device_, hdrSampler_, nullptr);
+    hdrSampler_ = VK_NULL_HANDLE;
+  }
+  for (const auto view : hdrImageViews_) if (view != VK_NULL_HANDLE) vkDestroyImageView(device_, view, nullptr);
+  hdrImageViews_.clear();
+  for (const auto image : hdrImages_) if (image != VK_NULL_HANDLE) vkDestroyImage(device_, image, nullptr);
+  hdrImages_.clear();
+  for (const auto memory : hdrImageMemories_) if (memory != VK_NULL_HANDLE) vkFreeMemory(device_, memory, nullptr);
+  hdrImageMemories_.clear();
+  hdrFormat_ = VK_FORMAT_UNDEFINED;
+}
+
+void VulkanContext::cleanupShadowResources() {
+  if (shadowFramebuffer_ != VK_NULL_HANDLE) { vkDestroyFramebuffer(device_, shadowFramebuffer_, nullptr); shadowFramebuffer_ = VK_NULL_HANDLE; }
+  if (shadowPipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, shadowPipeline_, nullptr); shadowPipeline_ = VK_NULL_HANDLE; }
+  if (shadowPipelineLayout_ != VK_NULL_HANDLE) { vkDestroyPipelineLayout(device_, shadowPipelineLayout_, nullptr); shadowPipelineLayout_ = VK_NULL_HANDLE; }
+  if (shadowRenderPass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(device_, shadowRenderPass_, nullptr); shadowRenderPass_ = VK_NULL_HANDLE; }
+  if (shadowSampler_ != VK_NULL_HANDLE) { vkDestroySampler(device_, shadowSampler_, nullptr); shadowSampler_ = VK_NULL_HANDLE; }
+  if (shadowImageView_ != VK_NULL_HANDLE) { vkDestroyImageView(device_, shadowImageView_, nullptr); shadowImageView_ = VK_NULL_HANDLE; }
+  if (shadowImage_ != VK_NULL_HANDLE) { vkDestroyImage(device_, shadowImage_, nullptr); shadowImage_ = VK_NULL_HANDLE; }
+  if (shadowImageMemory_ != VK_NULL_HANDLE) { vkFreeMemory(device_, shadowImageMemory_, nullptr); shadowImageMemory_ = VK_NULL_HANDLE; }
+}
+
+void VulkanContext::cleanupSwapchain() {
+  for (const auto framebuffer : sceneFramebuffers_)
+    if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
+  sceneFramebuffers_.clear();
+  for (const auto framebuffer : swapchainFramebuffers_)
+    if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
   swapchainFramebuffers_.clear();
 
-  cleanupDepthResources();
+  if (graphicsPipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, graphicsPipeline_, nullptr); graphicsPipeline_ = VK_NULL_HANDLE; }
+  if (pipelineLayout_ != VK_NULL_HANDLE) { vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr); pipelineLayout_ = VK_NULL_HANDLE; }
+  if (toneMapPipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, toneMapPipeline_, nullptr); toneMapPipeline_ = VK_NULL_HANDLE; }
+  if (toneMapPipelineLayout_ != VK_NULL_HANDLE) { vkDestroyPipelineLayout(device_, toneMapPipelineLayout_, nullptr); toneMapPipelineLayout_ = VK_NULL_HANDLE; }
 
-  if (graphicsPipeline_ != VK_NULL_HANDLE) {
-    vkDestroyPipeline(device_, graphicsPipeline_, nullptr);
-    graphicsPipeline_ = VK_NULL_HANDLE;
-  }
-  if (pipelineLayout_ != VK_NULL_HANDLE) {
-    vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
-    pipelineLayout_ = VK_NULL_HANDLE;
-  }
-  if (renderPass_ != VK_NULL_HANDLE) {
-    vkDestroyRenderPass(device_, renderPass_, nullptr);
-    renderPass_ = VK_NULL_HANDLE;
-  }
-  for (const auto view : swapchainImageViews_) {
-    if (view != VK_NULL_HANDLE) vkDestroyImageView(device_, view, nullptr);
-  }
+  cleanupDepthResources();
+  cleanupHdrResources();
+
+  if (sceneRenderPass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(device_, sceneRenderPass_, nullptr); sceneRenderPass_ = VK_NULL_HANDLE; }
+  if (renderPass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(device_, renderPass_, nullptr); renderPass_ = VK_NULL_HANDLE; }
+  for (const auto view : swapchainImageViews_) if (view != VK_NULL_HANDLE) vkDestroyImageView(device_, view, nullptr);
   swapchainImageViews_.clear();
   swapchainImages_.clear();
-
-  if (swapchain_ != VK_NULL_HANDLE) {
-    vkDestroySwapchainKHR(device_, swapchain_, nullptr);
-    swapchain_ = VK_NULL_HANDLE;
-  }
+  if (swapchain_ != VK_NULL_HANDLE) { vkDestroySwapchainKHR(device_, swapchain_, nullptr); swapchain_ = VK_NULL_HANDLE; }
 }
+
+bool VulkanContext::createImGuiDescriptorPool() {
 
 bool VulkanContext::createImGuiDescriptorPool() {
   const std::array<VkDescriptorPoolSize, 11> sizes{{
@@ -1939,6 +1975,7 @@ void VulkanContext::shutdown() {
     destroyImportedMeshBuffers();
     destroyAllDrawUniformResources();
     cleanupSwapchain();
+    cleanupShadowResources();
 
     if (vertexBuffer_ != VK_NULL_HANDLE) vkDestroyBuffer(device_, vertexBuffer_, nullptr);
     if (vertexBufferMemory_ != VK_NULL_HANDLE) vkFreeMemory(device_, vertexBufferMemory_, nullptr);
