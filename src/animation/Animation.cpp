@@ -1,6 +1,7 @@
 #include "animation/Animation.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace rage {
 
