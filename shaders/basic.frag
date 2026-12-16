@@ -64,6 +64,7 @@ float sampleCascadeShadow(vec4 lightPosition, vec3 normal, vec3 lightDirection, 
 }
 
 float calculateDirectionalShadow(vec3 normal, vec3 lightDirection) {
+  if (drawData.cameraForward.w < 0.5 || drawData.lightColor.a < 0.5) return 0.0;
   float viewDepth = max(dot(worldPosition - drawData.cameraPosition.xyz,
                             normalize(drawData.cameraForward.xyz)), 0.0);
   int cascade = -1;
