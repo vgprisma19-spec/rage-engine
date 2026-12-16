@@ -55,11 +55,17 @@ add_custom_command(OUTPUT "${RAGE_SHADOW_VERTEX_SPV}"
  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.vert" VERBATIM)
 add_custom_target(rage_shaders ALL DEPENDS "${RAGE_VERTEX_SPV}" "${RAGE_FRAGMENT_SPV}"
  "${RAGE_TONEMAP_VERTEX_SPV}" "${RAGE_TONEMAP_FRAGMENT_SPV}" "${RAGE_SHADOW_VERTEX_SPV}")
-add_library(rage_core src/core/Engine.cpp src/editor/EditorLayer.cpp src/platform/Window.cpp
- src/render/Camera.cpp src/render/RenderGraph.cpp src/render/VulkanContext.cpp src/scene/Scene.cpp)
+add_library(rage_core
+ src/core/Engine.cpp src/core/Time.cpp src/core/JobSystem.cpp src/core/InputReplay.cpp
+ src/editor/EditorLayer.cpp src/platform/Window.cpp src/platform/InputSystem.cpp
+ src/resources/ResourceManager.cpp
+ src/render/Camera.cpp src/render/RenderGraph.cpp src/render/VulkanContext.cpp
+ src/scene/Scene.cpp src/physics/PhysicsWorld.cpp src/animation/Animation.cpp
+ src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp src/audio/AudioSystem.cpp
+ src/network/UdpSocket.cpp src/localization/Localization.cpp src/debug/Profiler.cpp)
 add_dependencies(rage_core rage_shaders)
 target_include_directories(rage_core PUBLIC src)
-target_link_libraries(rage_core PUBLIC Vulkan::Vulkan glfw glm::glm rage_imgui nlohmann_json::nlohmann_json)
+target_link_libraries(rage_core PUBLIC Vulkan::Vulkan glfw glm::glm rage_imgui nlohmann_json::nlohmann_json winmm ws2_32)
 target_compile_definitions(rage_core PUBLIC GLFW_INCLUDE_VULKAN GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
 if(MSVC)
  target_compile_options(rage_core PRIVATE /W4 /permissive-)
@@ -101,4 +107,18 @@ if(BUILD_TESTING)
   target_compile_options(rage_render_graph_tests PRIVATE /W4 /permissive-)
  endif()
  add_test(NAME rage_render_graph_dependencies COMMAND rage_render_graph_tests)
+
+ add_executable(rage_foundation_tests
+  tests/EngineFoundationTests.cpp
+  src/core/Time.cpp src/core/JobSystem.cpp src/core/InputReplay.cpp
+  src/debug/Profiler.cpp src/localization/Localization.cpp
+  src/physics/PhysicsWorld.cpp src/animation/Animation.cpp
+  src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp
+  src/resources/ResourceManager.cpp)
+ target_include_directories(rage_foundation_tests PRIVATE src)
+ target_link_libraries(rage_foundation_tests PRIVATE glm::glm glfw)
+ if(MSVC)
+  target_compile_options(rage_foundation_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_engine_foundation COMMAND rage_foundation_tests)
 endif()
