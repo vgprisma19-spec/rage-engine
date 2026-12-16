@@ -2,7 +2,7 @@
 #include <iostream>
 #include <algorithm>
 #include <unordered_set>
-#include <glm/gtx/norm.hpp>
+
 
 #include <GLFW/glfw3.h>
 namespace rage {
@@ -52,7 +52,7 @@ void Engine::run(){
      handleIt=physicsBodies_.emplace(entity.id,handle).first;
     }else if(auto* body=physics_.body(handleIt->second)){
      const glm::vec3 scenePosition=scene_.worldPosition(entity.id);
-     if(glm::length2(scenePosition-body->position)>0.0004F){
+     if(glm::dot(scenePosition-body->position,scenePosition-body->position)>0.0004F){
       body->position=scenePosition;
      }
      body->mass=std::max(entity.rigidBody->mass,0.001F);
