@@ -58,11 +58,17 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Camera-frustum culling for opaque geometry; off-camera candidates remain in the shadow pass so they can cast into camera view.
 - Editor UI is rendered after the scene tone-mapping pass.
 
+### Implemented in RAGE PC 0.12 — first advanced-material slice
+- Clearcoat is evaluated as a separate dielectric GGX specular lobe with its own roughness.
+- Material wetness reduces the underlying surface roughness within a bounded range; dust increases roughness and blends a subtle dust tint.
+- Clearcoat, clearcoat roughness, wetness and dust are exposed in the Inspector and round-trip through scene format v6, while versions 1–5 remain loadable.
+
 ### Remaining
+- GPU texture loading/sampling for base color, tangent-space normal, metallic-roughness, AO and emissive maps.
 - Metallic-roughness PBR material model.
 - Tangent space, normal maps, roughness/metallic/ambient-occlusion and emissive maps.
 - Automatic exposure, temporal exposure adaptation and broader color management; manual EV exposure and ACES are implemented.
-- Image-based lighting using environment maps and prefiltered specular data.
+- Image-based lighting using environment maps and prefiltered specular data (irradiance + prefiltered specular + BRDF LUT).
 - Directional, point and spot lights.
 - Cascade transition blending, configurable resolution and filtered point/spot-light shadows; current three-cascade directional map is a first baseline.
 - Reflection pipeline: start with robust screen-space/planar options and add hardware ray tracing only as an optional feature tier.
