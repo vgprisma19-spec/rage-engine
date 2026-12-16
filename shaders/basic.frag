@@ -3,7 +3,9 @@
 layout(location = 0) in vec3 vertexColor;
 layout(location = 1) in vec3 worldNormal;
 layout(location = 2) in vec3 worldPosition;
-layout(location = 3) in vec4 shadowPosition;
+layout(location = 3) in vec4 shadowPosition0;
+layout(location = 4) in vec4 shadowPosition1;
+layout(location = 5) in vec4 shadowPosition2;
 layout(location = 0) out vec4 outColor;
 
 layout(set = 0, binding = 0, std140) uniform DrawData {
@@ -14,10 +16,12 @@ layout(set = 0, binding = 0, std140) uniform DrawData {
   vec4 lightDirectionIntensity;
   vec4 lightColor;
   vec4 cameraPosition;
-  mat4 lightViewProjection;
+  vec4 cameraForward;
+  mat4 lightViewProjection[3];
+  vec4 shadowCascadeSplits;
 } drawData;
 
-layout(set = 0, binding = 1) uniform sampler2D directionalShadowMap;
+layout(set = 0, binding = 1) uniform sampler2DArray directionalShadowMap;
 
 const float PI = 3.14159265359;
 
@@ -39,7 +43,7 @@ vec3 fresnelSchlick(float cosine, vec3 f0) {
   return f0 + (1.0 - f0) * pow(clamp(1.0 - cosine, 0.0, 1.0), 5.0);
 }
 
-float calculateDirectionalShadow(vec4 lightPosition, vec3 normal, vec3 lightDirection) {
+float sampleCascadeShadow(vec4 lightPosition, vec3 normal, vec3 lightDirection, float cascadeLayer) {
   if (lightPosition.w <= 0.0) return 0.0;
   vec3 projected = lightPosition.xyz / lightPosition.w;
   vec2 uv = projected.xy * 0.5 + 0.5;
@@ -47,15 +51,35 @@ float calculateDirectionalShadow(vec4 lightPosition, vec3 normal, vec3 lightDire
       uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) return 0.0;
 
   float bias = max(0.0007 * (1.0 - dot(normal, lightDirection)), 0.00008);
-  vec2 texelSize = 1.0 / vec2(textureSize(directionalShadowMap, 0));
+  vec2 texelSize = 1.0 / vec2(textureSize(directionalShadowMap, 0).xy);
   float shadow = 0.0;
   for (int x = -1; x <= 1; ++x) {
     for (int y = -1; y <= 1; ++y) {
-      float closestDepth = texture(directionalShadowMap, uv + vec2(x, y) * texelSize).r;
+      vec3 sampleUv = vec3(uv + vec2(x, y) * texelSize, cascadeLayer);
+      float closestDepth = texture(directionalShadowMap, sampleUv).r;
       shadow += projected.z - bias > closestDepth ? 1.0 : 0.0;
     }
   }
   return shadow / 9.0;
+}
+
+float calculateDirectionalShadow(vec3 normal, vec3 lightDirection) {
+  float viewDepth = max(dot(worldPosition - drawData.cameraPosition.xyz,
+                            normalize(drawData.cameraForward.xyz)), 0.0);
+  int cascade = -1;
+  vec4 lightPosition = vec4(0.0);
+  if (viewDepth <= drawData.shadowCascadeSplits.x) {
+    cascade = 0;
+    lightPosition = shadowPosition0;
+  } else if (viewDepth <= drawData.shadowCascadeSplits.y) {
+    cascade = 1;
+    lightPosition = shadowPosition1;
+  } else if (viewDepth <= drawData.shadowCascadeSplits.z) {
+    cascade = 2;
+    lightPosition = shadowPosition2;
+  }
+  if (cascade < 0) return 0.0;
+  return sampleCascadeShadow(lightPosition, normal, lightDirection, float(cascade));
 }
 
 vec3 shadePbr(vec3 base, vec3 normal, vec3 viewDirection,
@@ -97,7 +121,7 @@ void main() {
   float roughness = clamp(drawData.materialParams.y, 0.04, 1.0);
   float ao = clamp(drawData.materialParams.z, 0.0, 1.0);
   int shadingModel = int(drawData.materialParams.w + 0.5);
-  float shadow = calculateDirectionalShadow(shadowPosition, normal, lightDirection);
+  float shadow = calculateDirectionalShadow(normal, lightDirection);
   float visibility = 1.0 - shadow;
 
   vec3 color;
