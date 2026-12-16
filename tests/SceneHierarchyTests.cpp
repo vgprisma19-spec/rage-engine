@@ -78,11 +78,12 @@ int main() {
     requireNear(scene.worldPosition(childId), worldBeforeDelete,
                 "Deleting a parent must preserve the child's world transform.");
 
-    // Verify version-3 scene serialization keeps parent IDs and component values.
+    // Verify version-4 scene serialization keeps parent IDs and component values.
     auto& secondParent = scene.createEntity("Serialization Parent", rage::EntityKind::Empty);
     const std::uint64_t secondParentId = secondParent.id;
     secondParent.transform.position = {-5.0F, 1.0F, 8.0F};
     auto& materialChild = scene.createEntity("Material Child", rage::EntityKind::Mesh);
+    materialChild.material->shadingModel = rage::ShadingModel::Toon;
     materialChild.material->metallic = 0.63F;
     materialChild.material->roughness = 0.27F;
     materialChild.material->baseColor = {0.4F, 0.5F, 0.6F, 1.0F};
@@ -106,6 +107,8 @@ int main() {
             "Mesh Renderer component must survive scene serialization.");
     require(loadedChild->material.has_value(),
             "Material component must survive scene serialization.");
+    require(loadedChild->material->shadingModel == rage::ShadingModel::Toon,
+            "Material shading model must survive scene serialization.");
     require(near(loadedChild->material->metallic, 0.63F) &&
             near(loadedChild->material->roughness, 0.27F),
             "PBR material values must survive scene serialization.");
