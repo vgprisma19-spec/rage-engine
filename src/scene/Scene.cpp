@@ -411,7 +411,7 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
   try {
     Json root;
     root["format"] = "RAGE Scene";
-    root["version"] = 4;
+    root["version"] = 5;
     root["entities"] = Json::array();
 
     for (const auto& entity : entities_) {
@@ -454,6 +454,15 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
           {"color", toJson(entity.directionalLight->color)},
           {"intensity", entity.directionalLight->intensity},
           {"castShadows", entity.directionalLight->castShadows}
+        };
+      }
+      if (entity.rigidBody) {
+        components["rigidBody"] = {
+          {"mass", entity.rigidBody->mass},
+          {"radius", entity.rigidBody->radius},
+          {"restitution", entity.rigidBody->restitution},
+          {"velocity", toJson(entity.rigidBody->velocity)},
+          {"dynamic", entity.rigidBody->dynamic}
         };
       }
 
@@ -502,7 +511,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     input >> root;
     const int version = root.value("version", 0);
     if (!root.is_object() || root.value("format", std::string{}) != "RAGE Scene" ||
-        (version < 1 || version > 4) || !root.contains("entities") ||
+        (version < 1 || version > 5) || !root.contains("entities") ||
         !root["entities"].is_array()) {
       throw std::runtime_error("Unsupported or invalid RAGE scene.");
     }
@@ -589,6 +598,15 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
             component.value("color", Json{}), glm::vec3(1.0F));
           entity.directionalLight->intensity = component.value("intensity", 1.0F);
           entity.directionalLight->castShadows = component.value("castShadows", true);
+        }
+        if (components.contains("rigidBody")) {
+          const auto& component = components["rigidBody"];
+          entity.rigidBody.emplace();
+          entity.rigidBody->mass = std::max(component.value("mass", 1.0F), 0.001F);
+          entity.rigidBody->radius = std::max(component.value("radius", 0.5F), 0.001F);
+          entity.rigidBody->restitution = std::clamp(component.value("restitution", 0.05F), 0.0F, 1.0F);
+          entity.rigidBody->velocity = fromJson(component.value("velocity", Json{}), glm::vec3(0.0F));
+          entity.rigidBody->dynamic = component.value("dynamic", true);
         }
       }
 
