@@ -844,6 +844,13 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
     }
   }
 
+  if (ImGui::CollapsingHeader("Render Settings", ImGuiTreeNodeFlags_DefaultOpen)) {
+    ImGui::TextDisabled("HDR DISPLAY EXPOSURE");
+    ImGui::SliderFloat("Exposure (EV)", &exposureEv_, -5.0F, 5.0F, "%.2f EV");
+    ImGui::TextWrapped("Exposure is applied to linear HDR scene color before ACES tone mapping. Material values remain unchanged.");
+    if (ImGui::Button("Reset Exposure")) exposureEv_ = 0.0F;
+  }
+
   ImGui::End();
 }
 void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
