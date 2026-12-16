@@ -413,7 +413,7 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
   try {
     Json root;
     root["format"] = "RAGE Scene";
-    root["version"] = 5;
+    root["version"] = 6;
     root["entities"] = Json::array();
 
     for (const auto& entity : entities_) {
@@ -435,6 +435,10 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
           {"ambientOcclusion", entity.material->ambientOcclusion},
           {"emissiveColor", toJson(entity.material->emissiveColor)},
           {"emissiveStrength", entity.material->emissiveStrength},
+          {"clearcoat", entity.material->clearcoat},
+          {"clearcoatRoughness", entity.material->clearcoatRoughness},
+          {"wetness", entity.material->wetness},
+          {"dustAmount", entity.material->dustAmount},
           {"baseColorTexture", entity.material->baseColorTexture},
           {"normalTexture", entity.material->normalTexture},
           {"metallicRoughnessTexture", entity.material->metallicRoughnessTexture},
@@ -513,7 +517,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     input >> root;
     const int version = root.value("version", 0);
     if (!root.is_object() || root.value("format", std::string{}) != "RAGE Scene" ||
-        (version < 1 || version > 5) || !root.contains("entities") ||
+        (version < 1 || version > 6) || !root.contains("entities") ||
         !root["entities"].is_array()) {
       throw std::runtime_error("Unsupported or invalid RAGE scene.");
     }
@@ -576,6 +580,11 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
           entity.material->emissiveColor = fromJson(
             component.value("emissiveColor", Json{}), glm::vec3(0.0F));
           entity.material->emissiveStrength = component.value("emissiveStrength", 0.0F);
+          entity.material->clearcoat = std::clamp(component.value("clearcoat", 0.0F), 0.0F, 1.0F);
+          entity.material->clearcoatRoughness =
+            std::clamp(component.value("clearcoatRoughness", 0.1F), 0.04F, 1.0F);
+          entity.material->wetness = std::clamp(component.value("wetness", 0.0F), 0.0F, 1.0F);
+          entity.material->dustAmount = std::clamp(component.value("dustAmount", 0.0F), 0.0F, 1.0F);
           entity.material->baseColorTexture = component.value("baseColorTexture", std::string{});
           entity.material->normalTexture = component.value("normalTexture", std::string{});
           entity.material->metallicRoughnessTexture =
