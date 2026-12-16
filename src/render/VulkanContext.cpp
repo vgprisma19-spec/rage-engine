@@ -1749,13 +1749,70 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float
     : instances.front().directionalLight.direction;
   if (glm::dot(lightDirection, lightDirection) < 0.0001F) lightDirection = {-0.4F, -1.0F, -0.3F};
   lightDirection = glm::normalize(lightDirection);
-  const glm::vec3 shadowTarget = camera_.position();
+  const glm::vec3 cameraPosition = camera_.position();
+  const glm::vec3 cameraForward = glm::normalize(camera_.forward());
+  const glm::vec3 cameraRight = glm::normalize(camera_.right());
+  const glm::vec3 cameraUp = glm::normalize(camera_.up());
+  const float aspect = std::max(viewportAspect, 0.01F);
+  constexpr float nearPlane = 0.1F;
+  constexpr float farPlane = 300.0F;
+  constexpr float splitLambda = 0.65F;
+  constexpr float tanHalfFov = 0.57735026919F; // tan(60 degrees / 2)
+  const std::array<float, kShadowCascadeCount> cascadeFractions{{
+    1.0F / 3.0F, 2.0F / 3.0F, 1.0F
+  }};
   const glm::vec3 lightUp = std::abs(glm::dot(lightDirection, glm::vec3(0.0F, 1.0F, 0.0F))) > 0.98F
     ? glm::vec3(0.0F, 0.0F, 1.0F) : glm::vec3(0.0F, 1.0F, 0.0F);
-  const glm::mat4 lightView = glm::lookAt(shadowTarget - lightDirection * 120.0F, shadowTarget, lightUp);
-  glm::mat4 lightProjection = glm::ortho(-80.0F, 80.0F, -80.0F, 80.0F, 0.1F, 250.0F);
-  lightProjection[1][1] *= -1.0F;
-  shadowViewProjection_ = lightProjection * lightView;
+  float previousSplit = nearPlane;
+
+  for (std::uint32_t cascade = 0; cascade < kShadowCascadeCount; ++cascade) {
+    const float fraction = cascadeFractions[cascade];
+    const float logarithmic = nearPlane * std::pow(farPlane / nearPlane, fraction);
+    const float uniform = nearPlane + (farPlane - nearPlane) * fraction;
+    const float split = splitLambda * logarithmic + (1.0F - splitLambda) * uniform;
+    shadowCascadeSplits_[static_cast<glm::length_t>(cascade)] = split;
+
+    std::array<glm::vec3, 8> frustumCorners{};
+    std::size_t cornerIndex = 0;
+    for (const float distance : {previousSplit, split}) {
+      const float halfHeight = distance * tanHalfFov;
+      const float halfWidth = halfHeight * aspect;
+      const glm::vec3 center = cameraPosition + cameraForward * distance;
+      for (const float y : {-1.0F, 1.0F}) {
+        for (const float x : {-1.0F, 1.0F}) {
+          frustumCorners[cornerIndex++] = center + cameraRight * (x * halfWidth) +
+                                          cameraUp * (y * halfHeight);
+        }
+      }
+    }
+
+    glm::vec3 center{0.0F};
+    for (const auto& corner : frustumCorners) center += corner;
+    center /= static_cast<float>(frustumCorners.size());
+
+    float radius = 0.0F;
+    for (const auto& corner : frustumCorners) {
+      radius = std::max(radius, glm::length(corner - center));
+    }
+    radius = std::max(std::ceil(radius * 16.0F) / 16.0F, 1.0F);
+    const glm::mat4 lightView = glm::lookAt(center - lightDirection * (radius * 2.5F),
+                                            center, lightUp);
+
+    // Snap the cascade center to shadow texels to suppress sub-pixel camera shimmer.
+    const float worldUnitsPerTexel = (2.0F * radius) / static_cast<float>(shadowExtent_.width);
+    const glm::vec4 centerInLightSpace = lightView * glm::vec4(center, 1.0F);
+    const float snappedX = std::round(centerInLightSpace.x / worldUnitsPerTexel) * worldUnitsPerTexel;
+    const float snappedY = std::round(centerInLightSpace.y / worldUnitsPerTexel) * worldUnitsPerTexel;
+    glm::mat4 stableLightView = lightView;
+    stableLightView[3][0] += snappedX - centerInLightSpace.x;
+    stableLightView[3][1] += snappedY - centerInLightSpace.y;
+
+    glm::mat4 lightProjection = glm::ortho(-radius, radius, -radius, radius,
+                                           0.1F, radius * 5.0F);
+    lightProjection[1][1] *= -1.0F;
+    shadowViewProjections_[cascade] = lightProjection * stableLightView;
+    previousSplit = split;
+  }
 
   if (!checkVk(vkWaitForFences(device_, 1, &inFlightFences_[currentFrame_], VK_TRUE,
                                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences")) return false;
