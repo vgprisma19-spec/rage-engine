@@ -12,7 +12,7 @@
 #include "resources/ResourceManager.hpp"
 #include "scripting/ScriptSystem.hpp"
 
-#include <cassert>
+#include <cstdlib>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -21,11 +21,18 @@
 
 namespace {
 
+#define CHECK(condition) do { \
+  if (!(condition)) { \
+    std::cerr << "CHECK failed: " #condition << " at " << __FILE__ << ':' << __LINE__ << '\\n'; \
+    std::abort(); \
+  } \
+} while (false)
+
 class CountingScript final : public rage::NativeScript {
 public:
   explicit CountingScript(int& count) : count_(count) {}
   void onUpdate(float deltaSeconds) override {
-    assert(deltaSeconds >= 0.0F);
+    CHECK(deltaSeconds >= 0.0F);
     ++count_;
   }
 private:
