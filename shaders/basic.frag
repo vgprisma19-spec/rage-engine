@@ -19,10 +19,17 @@ layout(set=0,binding=3) uniform sampler2D normalMap;
 layout(set=0,binding=4) uniform sampler2D metallicRoughnessMap;
 layout(set=0,binding=5) uniform sampler2D occlusionMap;
 layout(set=0,binding=6) uniform sampler2D emissiveMap;
+layout(set=0,binding=7) uniform samplerCube environmentMap;
+layout(set=0,binding=8) uniform samplerCube irradianceMap;
+layout(set=0,binding=9) uniform samplerCube prefilteredEnvironmentMap;
+layout(set=0,binding=10) uniform sampler2D brdfIntegrationLut;
 const float PI=3.14159265359;
 float distributionGGX(vec3 n,vec3 h,float r){float a=r*r;float a2=a*a;float nh=max(dot(n,h),0.0);float d=nh*nh*(a2-1.0)+1.0;return a2/max(PI*d*d,0.0001);}
 float geometrySchlickGGX(float nv,float r){float k=(r+1.0)*(r+1.0)/8.0;return nv/max(nv*(1.0-k)+k,0.0001);}
 vec3 fresnelSchlick(float c,vec3 f0){return f0+(1.0-f0)*pow(clamp(1.0-c,0.0,1.0),5.0);}
+vec3 fresnelSchlickRoughness(float nDotV,vec3 f0,float roughness){
+  return f0+(max(vec3(1.0-roughness),f0)-f0)*pow(clamp(1.0-nDotV,0.0,1.0),5.0);
+}
 float sampleCascadeShadow(vec4 p,vec3 n,vec3 l,float layer){
   if(p.w<=0.0)return 0.0;vec3 q=p.xyz/p.w;vec2 uv=q.xy*0.5+0.5;
   if(q.z<=0.0||q.z>=1.0||uv.x<=0.0||uv.x>=1.0||uv.y<=0.0||uv.y>=1.0)return 0.0;
@@ -39,7 +46,7 @@ float calculateDirectionalShadow(vec3 n,vec3 l){
   else if(depth<=drawData.shadowCascadeSplits.z){c=2;p=shadowPosition2;}
   if(c<0)return 0.0;return sampleCascadeShadow(p,n,l,float(c));
 }
-vec3 shadePbr(vec3 base,vec3 n,vec3 v,vec3 l,vec3 radiance,float metallic,float roughness,float ao,float visibility,float clearcoat,float coatRoughness){
+vec3 shadePbr(vec3 base,vec3 n,vec3 v,vec3 l,vec3 radiance,float metallic,float roughness,float visibility,float clearcoat,float coatRoughness){
   vec3 h=normalize(v+l);float nl=max(dot(n,l),0.0);float nv=max(dot(n,v),0.0001);
   vec3 f0=mix(vec3(0.04),base,metallic);vec3 f=fresnelSchlick(max(dot(h,v),0.0),f0);
   float d=distributionGGX(n,h,roughness);float g=geometrySchlickGGX(nv,roughness)*geometrySchlickGGX(nl,roughness);
@@ -50,10 +57,35 @@ vec3 shadePbr(vec3 base,vec3 n,vec3 v,vec3 l,vec3 radiance,float metallic,float 
   float cg=geometrySchlickGGX(nv,coatRoughness)*geometrySchlickGGX(nl,coatRoughness);
   float cs=(cd*cg*cf)/max(4.0*nv*max(nl,0.0001),0.001);
   vec3 baseLayer=(kd*base/PI+spec)*(1.0-clearcoat*cf);
-  vec3 direct=(baseLayer+vec3(clearcoat*cs))*radiance*nl*visibility;
-  return base*(0.035*ao)+direct;
+  return (baseLayer+vec3(clearcoat*cs))*radiance*nl*visibility;
 }
 vec3 shadeToon(vec3 base,vec3 n,vec3 l,vec3 lc){float ndl=max(dot(n,l),0.0);float band=ndl<0.28?0.34:(ndl<0.66?0.68:1.0);return base*lc*band+base*0.08;}
+vec3 shadeImageBasedLighting(vec3 base,vec3 n,vec3 v,float metallic,float roughness,float ao,
+                             float clearcoat,float clearcoatRoughness){
+  float nDotV=max(dot(n,v),0.001);
+  vec3 f0=mix(vec3(0.04),base,metallic);
+  vec3 fresnel=fresnelSchlickRoughness(nDotV,f0,roughness);
+  vec3 diffuseWeight=(vec3(1.0)-fresnel)*(1.0-metallic);
+  vec3 diffuseIrradiance=texture(irradianceMap,n).rgb;
+  vec3 reflectionDirection=reflect(-v,n);
+  float maxReflectionMip=float(max(textureQueryLevels(prefilteredEnvironmentMap)-1,0));
+  vec3 prefiltered=textureLod(prefilteredEnvironmentMap,reflectionDirection,
+                              roughness*maxReflectionMip).rgb;
+  vec2 brdf=texture(brdfIntegrationLut,vec2(nDotV,roughness)).rg;
+  vec3 specular=prefiltered*(fresnel*brdf.x+brdf.y);
+  if(clearcoat>0.001){
+    float coatF=0.04+0.96*pow(clamp(1.0-nDotV,0.0,1.0),5.0);
+    vec3 coatPrefiltered=textureLod(prefilteredEnvironmentMap,reflectionDirection,
+                                    clearcoatRoughness*maxReflectionMip).rgb;
+    vec2 coatBrdf=texture(brdfIntegrationLut,vec2(nDotV,clearcoatRoughness)).rg;
+    vec3 coatSpecular=coatPrefiltered*(vec3(coatF)*coatBrdf.x+vec3(coatBrdf.y));
+    specular=mix(specular,coatSpecular,clearcoat);
+  }
+  vec3 diffuse=diffuseWeight*base*diffuseIrradiance/PI;
+  vec3 sharpEnvironment=texture(environmentMap,reflectionDirection).rgb;
+  specular=mix(specular,sharpEnvironment*fresnel,1.0-smoothstep(0.0,0.08,roughness));
+  return (diffuse+specular)*ao;
+}
 void main(){
   vec4 baseSample=texture(baseColorMap,texCoord);
   vec3 base=max(drawData.baseColor.rgb*vertexColor*baseSample.rgb,vec3(0.0));
@@ -80,7 +112,10 @@ void main(){
   vec3 color;
   if(model==1)color=shadeToon(base,n,l,light)*mix(0.30,1.0,visibility);
   else if(model==2)color=base;
-  else color=shadePbr(weatheredBase,n,v,l,light,metallic,effectiveRoughness,ao,visibility,clearcoat,coatRoughness);
+  else {
+    color=shadePbr(weatheredBase,n,v,l,light,metallic,effectiveRoughness,visibility,clearcoat,coatRoughness);
+    color+=shadeImageBasedLighting(weatheredBase,n,v,metallic,effectiveRoughness,ao,clearcoat,coatRoughness);
+  }
   color+=drawData.emissiveData.rgb*max(drawData.emissiveData.w,0.0)*texture(emissiveMap,texCoord).rgb;
   outColor=vec4(color,drawData.baseColor.a*baseSample.a);
 }

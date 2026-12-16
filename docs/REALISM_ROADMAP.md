@@ -72,9 +72,21 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Forward PBR samples base-color, tangent-space normal, metallic-roughness, AO and emissive maps.
 - Missing or failed texture paths use valid white/flat-normal fallback textures.
 
+### Implemented in RAGE PC 0.14 — image-based lighting
+- Radiance RGBE HDR loader with dimension limits, modern scanline RLE and flat/legacy scanline support.
+- CPU environment cubemap conversion from equirectangular HDR.
+- Cosine-weighted diffuse irradiance convolution.
+- GGX importance-sampled specular prefiltering with a mip chain.
+- Split-sum BRDF integration LUT generation.
+- Vulkan cube-compatible image upload for environment, irradiance and prefiltered maps; 2D BRDF LUT upload; mip-aware sampling.
+- Forward PBR combines diffuse irradiance and prefiltered specular environment lighting with direct Cook-Torrance lighting.
+- Content Browser imports an HDR file to Assets/Environment/default.hdr; renderer notices timestamp changes and rebuilds the IBL resources.
+- Neutral initialized environment resources keep scenes rendering normally when no HDR environment is assigned.
+
 ### Remaining
-- Mip-chain generation, anisotropic filtering and texture hot-reload.
-- HDR environment-map import, irradiance convolution, prefiltered specular maps and BRDF integration LUT (IBL).
+- Material-map mip-chain generation, anisotropic filtering and material texture hot-reload.
+- Async HDR decoding/convolution and GPU upload so environment changes do not stall the render loop.
+- Environment intensity/rotation/exposure controls and visual skybox/background rendering.
 - Automatic exposure, temporal exposure adaptation and broader color management; manual EV exposure and ACES are implemented.
 - Image-based lighting using environment maps and prefiltered specular data (irradiance + prefiltered specular + BRDF LUT).
 - Directional, point and spot lights.

@@ -293,6 +293,21 @@ std::optional<std::filesystem::path> chooseObjFile() {
   return std::filesystem::path(filename.data());
 }
 
+std::optional<std::filesystem::path> chooseEnvironmentHdrFile() {
+  std::array<wchar_t, 32768> filename{};
+  const wchar_t filter[] =
+    L"Radiance HDR (*.hdr;*.rgbe)\0*.hdr;*.rgbe\0All files (*.*)\0*.*\0\0";
+  OPENFILENAMEW dialog{};
+  dialog.lStructSize = sizeof(dialog);
+  dialog.lpstrFilter = filter;
+  dialog.lpstrFile = filename.data();
+  dialog.nMaxFile = static_cast<DWORD>(filename.size());
+  dialog.lpstrTitle = L"Choose an HDR environment for RAGE IBL";
+  dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
+  if (!GetOpenFileNameW(&dialog)) return std::nullopt;
+  return std::filesystem::path(filename.data());
+}
+
 struct GizmoAxisVisual {
   glm::vec3 worldAxis{0.0F};
   ImVec2 end{0.0F, 0.0F};
@@ -308,7 +323,7 @@ bool EditorLayer::initialize() {
     for (const auto* path : {
       "Assets/Scenes", "Assets/Meshes", "Assets/Materials", "Assets/Textures",
       "Assets/Shaders", "Assets/Audio", "Assets/Atmosphere", "Assets/Models",
-      "Assets/Scripts", "Assets/Presets"
+      "Assets/Scripts", "Assets/Presets", "Assets/Environment"
     }) {
       std::filesystem::create_directories(path);
     }
@@ -1353,8 +1368,8 @@ void EditorLayer::renderViewport(Scene& scene, const Camera& camera,
   ImGui::PopStyleColor();
 }
 void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float width, float height) {
-  static const char* tabs[]{"TEXTURES", "MODELS", "SCRIPTS", "PRESETS"};
-  static const char* folders[]{"Textures", "Models", "Scripts", "Presets"};
+  static const char* tabs[]{"TEXTURES", "MODELS", "SCRIPTS", "PRESETS", "ENVIRONMENT"};
+  static const char* folders[]{"Textures", "Models", "Scripts", "Presets", "Environment"};
   ImGui::SetNextWindowPos({x, y});
   ImGui::SetNextWindowSize({width, height});
   ImGui::Begin("Content Browser", nullptr, Panel);
@@ -1370,6 +1385,29 @@ void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float wid
   }
 
   const auto folder = std::filesystem::path("Assets") / folders[activeAssetTab_];
+  if (activeAssetTab_ == 4) {
+    if (ImGui::Button("IMPORT HDR", {112.0F, 27.0F})) {
+      const auto selectedFile = chooseEnvironmentHdrFile();
+      if (selectedFile) {
+        try {
+          std::filesystem::create_directories(folder);
+          const auto destination = folder / "default.hdr";
+          std::error_code compareError;
+          const auto sourcePath = std::filesystem::weakly_canonical(*selectedFile, compareError);
+          compareError.clear();
+          const auto destinationPath = std::filesystem::weakly_canonical(destination, compareError);
+          if (compareError || sourcePath != destinationPath) {
+            std::filesystem::copy_file(*selectedFile, destination,
+              std::filesystem::copy_options::overwrite_existing);
+          }
+          statusMessage_ = "HDR environment selected. IBL will rebuild on the next rendered frame.";
+        } catch (const std::exception& exception) {
+          statusMessage_ = "HDR import failed: " + std::string(exception.what());
+        }
+      }
+    }
+    ImGui::SameLine();
+  }
   if (activeAssetTab_ == 1) {
     if (ImGui::Button("IMPORT OBJ", {112.0F, 27.0F})) {
       const auto selectedFile = chooseObjFile();

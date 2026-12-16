@@ -43,6 +43,12 @@ private:
  bool updateDrawUniform(const RenderInstance& instance,std::uint32_t frameIndex);
  bool updateDrawTextureDescriptors(const RenderInstance& instance,std::uint32_t frameIndex);
  bool createDefaultMaterialTextures();
+ bool createDefaultIblResources();
+ bool ensureEnvironmentIbl();
+ bool createIblTexture(const std::vector<glm::vec4>& pixels,std::uint32_t width,
+                       std::uint32_t height,std::uint32_t layers,std::uint32_t mipLevels,
+                       bool cube,TextureResource& texture);
+ void destroyIblTextures();
  bool createTextureFromRgba(const std::uint8_t* pixels,std::uint32_t width,std::uint32_t height,
                             VkFormat format,TextureResource& texture);
  const TextureResource& resolveMaterialTexture(const std::string& path,bool srgb,
@@ -90,6 +96,11 @@ private:
  VkDescriptorSetLayout drawDescriptorSetLayout_{VK_NULL_HANDLE};VkDescriptorPool drawDescriptorPool_{VK_NULL_HANDLE};
  std::unordered_map<std::uint64_t, DrawUniformResources> drawUniformResources_;
  TextureResource defaultWhiteTexture_{},defaultNormalTexture_{};
+ TextureResource environmentMap_{},irradianceMap_{},prefilteredEnvironmentMap_{},brdfIntegrationLut_{};
+ std::filesystem::file_time_type environmentTimestamp_{};
+ std::filesystem::path environmentResolvedPath_{};
+ bool environmentTimestampValid_{false};
+ bool environmentLoaded_{false};
  std::unordered_map<std::string,TextureResource> materialTextureCache_;
  std::unordered_set<std::string> failedMaterialTextures_;
  VkCommandPool commandPool_{VK_NULL_HANDLE};VkDescriptorPool imguiDescriptorPool_{VK_NULL_HANDLE};
