@@ -1360,22 +1360,35 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float
                                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences")) return false;
 
   std::unordered_set<std::uint64_t> activeImportedIds;
-  bool importedCacheChanged = false;
+  std::unordered_set<std::uint64_t> activeDrawIds{0}; // Reserved uniform data for the editor grid.
+  bool resourcesChanged = false;
+
   for (const auto& instance : instances) {
+    activeDrawIds.insert(instance.entityId);
+    if (!drawUniformResources_.contains(instance.entityId)) resourcesChanged = true;
+
     if (!instance.mesh) continue;
     activeImportedIds.insert(instance.entityId);
     const auto found = importedMeshBuffers_.find(instance.entityId);
     if (found == importedMeshBuffers_.end() || found->second.source != instance.mesh.get()) {
-      importedCacheChanged = true;
+      resourcesChanged = true;
     }
   }
+
   for (const auto& [entityId, buffers] : importedMeshBuffers_) {
     (void)buffers;
-    if (!activeImportedIds.contains(entityId)) importedCacheChanged = true;
+    if (!activeImportedIds.contains(entityId)) resourcesChanged = true;
   }
-  if (importedCacheChanged && !checkVk(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle(imported mesh update)")) {
+  for (const auto& [entityId, resources] : drawUniformResources_) {
+    (void)resources;
+    if (!activeDrawIds.contains(entityId)) resourcesChanged = true;
+  }
+
+  if (resourcesChanged &&
+      !checkVk(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle(scene resource update)")) {
     return false;
   }
+
   for (auto it = importedMeshBuffers_.begin(); it != importedMeshBuffers_.end();) {
     if (!activeImportedIds.contains(it->first)) {
       auto& buffers = it->second;
@@ -1388,8 +1401,32 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float
       ++it;
     }
   }
+
+  for (auto it = drawUniformResources_.begin(); it != drawUniformResources_.end();) {
+    if (!activeDrawIds.contains(it->first)) {
+      const auto entityId = it->first;
+      ++it;
+      destroyDrawUniformResources(entityId);
+    } else {
+      ++it;
+    }
+  }
+
   for (const auto& instance : instances) {
+    if (!ensureDrawUniformResources(instance.entityId) ||
+        !updateDrawUniform(instance, currentFrame_)) {
+      return false;
+    }
     if (instance.mesh && !ensureImportedMeshBuffers(instance)) return false;
+  }
+
+  RenderInstance gridInstance;
+  gridInstance.entityId = 0;
+  gridInstance.material.shadingModel = ShadingModel::Unlit;
+  gridInstance.material.baseColor = glm::vec4(1.0F);
+  if (!ensureDrawUniformResources(gridInstance.entityId) ||
+      !updateDrawUniform(gridInstance, currentFrame_)) {
+    return false;
   }
 
   std::uint32_t imageIndex = 0;
