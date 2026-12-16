@@ -59,7 +59,7 @@ add_library(rage_core
  src/core/Engine.cpp src/core/Time.cpp src/core/JobSystem.cpp src/core/InputReplay.cpp
  src/editor/EditorLayer.cpp src/platform/Window.cpp src/platform/InputSystem.cpp
  src/resources/ResourceManager.cpp
- src/render/Camera.cpp src/render/RenderGraph.cpp src/render/VulkanContext.cpp
+ src/render/Camera.cpp src/render/RenderGraph.cpp src/render/EnvironmentMap.cpp src/render/VulkanContext.cpp
  src/scene/Scene.cpp src/physics/PhysicsWorld.cpp src/animation/Animation.cpp
  src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp src/audio/AudioSystem.cpp
  src/network/UdpSocket.cpp src/localization/Localization.cpp src/debug/Profiler.cpp
@@ -108,6 +108,14 @@ if(BUILD_TESTING)
   target_compile_options(rage_render_graph_tests PRIVATE /W4 /permissive-)
  endif()
  add_test(NAME rage_render_graph_dependencies COMMAND rage_render_graph_tests)
+
+ add_executable(rage_ibl_tests tests/EnvironmentMapTests.cpp src/render/EnvironmentMap.cpp)
+ target_include_directories(rage_ibl_tests PRIVATE src)
+ target_link_libraries(rage_ibl_tests PRIVATE glm::glm)
+ if(MSVC)
+  target_compile_options(rage_ibl_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_environment_ibl COMMAND rage_ibl_tests)
 
  add_executable(rage_foundation_tests
   tests/EngineFoundationTests.cpp
