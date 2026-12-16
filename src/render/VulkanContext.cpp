@@ -999,7 +999,7 @@ bool VulkanContext::createHdrResources() {
     VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     allocation.allocationSize = requirements.size;
     try { allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); }
-    catch (const std::exception& error) { std::cerr << error.what() << '\\n'; return false; }
+    catch (const std::exception& error) { std::cerr << error.what() << '\n'; return false; }
     if (!checkVk(vkAllocateMemory(device_, &allocation, nullptr, &hdrImageMemories_[i]), "vkAllocateMemory(HDR)")) return false;
     if (!checkVk(vkBindImageMemory(device_, hdrImages_[i], hdrImageMemories_[i], 0), "vkBindImageMemory(HDR)")) return false;
     if (!createImageView(hdrImages_[i], hdrFormat_, VK_IMAGE_ASPECT_COLOR_BIT, hdrImageViews_[i])) return false;
@@ -1122,7 +1122,7 @@ bool VulkanContext::createShadowResources() {
   try {
     allocation.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
   } catch (const std::exception& error) {
-    std::cerr << error.what() << '\\n';
+    std::cerr << error.what() << '\n';
     return false;
   }
   if (!checkVk(vkAllocateMemory(device_, &allocation, nullptr, &shadowImageMemory_), "vkAllocateMemory(CSM)")) return false;
@@ -1748,12 +1748,12 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
 
   std::string graphError;
   if (!frameGraph.compile(&graphError)) {
-    std::cerr << "Render graph compilation failed: " << graphError << '\\n';
+    std::cerr << "Render graph compilation failed: " << graphError << '\n';
     return false;
   }
 
   if (!frameGraph.execute(&graphError)) {
-    std::cerr << "Render graph execution failed: " << graphError << '\\n';
+    std::cerr << "Render graph execution failed: " << graphError << '\n';
     if (presentationPassActive) vkCmdEndRenderPass(commandBuffer);
     else if (scenePassActive) vkCmdEndRenderPass(commandBuffer);
     return false;
