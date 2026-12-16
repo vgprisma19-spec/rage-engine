@@ -10,6 +10,7 @@
 #include "localization/Localization.hpp"
 #include "physics/PhysicsWorld.hpp"
 #include "resources/ResourceManager.hpp"
+#include "render/ViewFrustum.hpp"
 #include "scripting/ScriptSystem.hpp"
 
 #include <cstdlib>
@@ -86,6 +87,16 @@ void testAssetCooker() {
   CHECK(result.sizeBytes == 10);
   CHECK(!cooker.cookFile(source, output, "../escape.bin", result, &error));
   std::filesystem::remove_all(root);
+}
+
+void testViewFrustum() {
+  rage::ViewFrustum frustum(glm::mat4(1.0F));
+  CHECK(frustum.intersects({{0.0F, 0.0F, 0.5F}, 0.1F}));
+  CHECK(!frustum.intersects({{4.0F, 0.0F, 0.5F}, 0.1F}));
+  const auto bounds = rage::ViewFrustum::transformBounds(
+    {-1.0F, -1.0F, -1.0F}, {1.0F, 1.0F, 1.0F},
+    glm::translate(glm::mat4(1.0F), glm::vec3(0.25F, 0.0F, 0.5F)));
+  CHECK(frustum.intersects(bounds));
 }
 
 void testFrameClock() {
@@ -227,6 +238,7 @@ void testReplayAndProfiler() {
 int main() {
   testEcsAndUi();
   testAssetCooker();
+  testViewFrustum();
   testFrameClock();
   testJobSystem();
   testResourceManager();
