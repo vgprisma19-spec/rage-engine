@@ -59,10 +59,10 @@ void testEcsAndUi() {
   rage::UiCanvas canvas;
   auto& panel = canvas.create(rage::UiElementType::Panel, "HUD");
   panel.position = {10.0F, 20.0F};
+  const auto panelId = panel.id;
   auto& button = canvas.create(rage::UiElementType::Button, "Start");
   button.position = {5.0F, 5.0F};
   button.size = {80.0F, 30.0F};
-  const auto panelId = panel.id;
   const auto buttonId = button.id;
   CHECK(canvas.setParent(buttonId, panelId));
   CHECK(canvas.hitTest({20.0F, 30.0F}) == buttonId);
