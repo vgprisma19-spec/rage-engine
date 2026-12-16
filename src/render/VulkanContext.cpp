@@ -92,9 +92,12 @@ struct alignas(16) DrawUniformData {
   glm::vec4 lightDirectionIntensity{-0.4F, -1.0F, -0.3F, 1.0F};
   glm::vec4 lightColor{1.0F};
   glm::vec4 cameraPosition{0.0F, 0.0F, 0.0F, 1.0F};
-  glm::mat4 lightViewProjection{1.0F};
+  glm::vec4 cameraForward{0.0F, 0.0F, -1.0F, 0.0F};
+  std::array<glm::mat4, 3> lightViewProjection{
+    glm::mat4(1.0F), glm::mat4(1.0F), glm::mat4(1.0F)};
+  glm::vec4 shadowCascadeSplits{35.0F, 100.0F, 300.0F, 0.0F};
 };
-static_assert(sizeof(DrawUniformData) == 224,
+static_assert(sizeof(DrawUniformData) == 384,
               "Draw uniform block must match std140 shader layout.");
 
 struct SwapchainSupport {
@@ -765,7 +768,9 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
     instance.directionalLight.direction, instance.directionalLight.intensity);
   data.lightColor = glm::vec4(instance.directionalLight.color, 1.0F);
   data.cameraPosition = glm::vec4(camera_.position(), 1.0F);
-  data.lightViewProjection = shadowViewProjection_;
+  data.cameraForward = glm::vec4(camera_.forward(), 0.0F);
+  data.lightViewProjection = shadowViewProjections_;
+  data.shadowCascadeSplits = shadowCascadeSplits_;
 
   void* mapped = nullptr;
   if (!checkVk(vkMapMemory(device_, found->second.memories[frameIndex], 0,
