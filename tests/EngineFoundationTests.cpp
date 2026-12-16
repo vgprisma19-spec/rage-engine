@@ -52,7 +52,7 @@ void testEcsAndUi() {
   registry.emplace<int>(entity, 9);
   CHECK(registry.has<TestPosition>(entity));
   CHECK(registry.get<TestPosition>(entity)->x == 42);
-  CHECK(registry.view<TestPosition, int>().size() == 1);
+  CHECK((registry.view<TestPosition, int>().size() == 1));
   CHECK(registry.destroy(entity));
   CHECK(registry.view<TestPosition>().empty());
 
