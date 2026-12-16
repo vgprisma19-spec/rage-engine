@@ -1,22 +1,26 @@
-# RAGE PC Edition 0.8 — Scene Components and Hierarchy
+# RAGE PC Edition 0.9 — Modular Rendering Foundation
 
 ## Implemented in source
-- Transform component with local position, rotation and scale.
-- Optional Mesh Renderer, PBR-ready Material, Camera and Directional Light components.
-- Drag-and-drop hierarchy with root entities, parent/child relationships and an Unparent command.
-- Cycle prevention and self-parent validation.
-- Reparenting preserves world transform by converting through the new parent's inverse world matrix.
-- Deleting a parent promotes its direct children to the deleted entity's parent and preserves their world transforms.
-- Recursive world matrices drive render instances, triangle picking, selection bounds, gizmo pivots and camera focus.
-- Scene file format version 3 stores parent IDs and component properties, while version 1 and 2 files remain loadable.
-- Inspector adds/removes the core components and edits their initial properties, including metallic, roughness, base color, AO, emissive and texture paths.
-- Material values are stored in scene files but are not yet used by the Vulkan shading pipeline.
-- Undo/redo includes hierarchy and component operations.
-- Free-fly camera uses WASD; E/Q vertical; Shift sprint; Ctrl precision; right mouse look; middle mouse orbit; Shift+middle pan; wheel zoom; F focus.
+- Data-driven Render Graph with resource read/write declarations, explicit pass dependencies and topological scheduling.
+- Graph validation rejects read-before-produce resources, unknown dependencies and dependency cycles.
+- Current frame graph schedules opaque geometry and editor overlay.
+- Per-entity, per-frame Vulkan uniform buffers and descriptor sets carry material/light data without exceeding Vulkan's guaranteed push-constant size.
+- Material shading selection: PBR, Toon and Unlit.
+- PBR baseline: direct directional-light Cook-Torrance/GGX BRDF approximation, metallic, roughness, AO and emissive contribution.
+- Toon baseline: three discrete diffuse lighting bands.
+- Unlit baseline bypasses direct lighting.
+- Scene directional-light properties are supplied to the renderer.
+- Scene version 4 stores the material shading model; earlier formats remain loadable.
+- Inspector exposes shading selection per material.
 
-## Asset status
-- Wavefront OBJ import remains the implemented imported-mesh format.
-- FBX, glTF, MTL material extraction and texture assignment remain future asset-pipeline work.
+## Explicit limitations
+- PBR is not yet full high-end PBR: no IBL, global illumination, shadow maps, HDR pipeline, subsurface scattering or anisotropic shading.
+- Toon does not yet have outline passes, hand-painted texture authoring or stepped animation.
+- Texture paths are metadata; GPU texture loading and sampling are not connected.
+- The Render Graph is a logical scheduler over one existing Vulkan render pass. It does not yet own transient images, barriers, compute passes or a post-process stack.
+- Transparency, particles, weather, world streaming, vehicle physics, crowd/traffic AI and gameplay systems remain future work.
 
-## Validation boundary
-Windows CI verifies compilation/linking and artifact packaging. Reparenting with non-uniform parent scale, component editing and free-fly behavior should still be checked interactively in the Windows Vulkan editor.
+## Validation
+- Windows x64 compile/link is run through GitHub Actions.
+- CTest contains scene/component tests and dedicated render graph dependency/execution tests.
+- CI does not prove visual correctness. Inspect the PBR and Toon materials on real Vulkan hardware and run Vulkan validation layers before calling this renderer visually complete.
