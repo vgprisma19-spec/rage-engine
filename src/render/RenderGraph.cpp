@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <functional>
 #include <queue>
 #include <unordered_map>
 #include <utility>
