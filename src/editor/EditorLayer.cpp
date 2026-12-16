@@ -702,6 +702,19 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
 
   if (entity->material) {
     if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
+      ImGui::TextDisabled("PER-MATERIAL SHADING MODEL");
+      {
+        static const char* shadingModels[]{"PBR", "TOON", "UNLIT"};
+        const SceneSnapshot before = scene.snapshot();
+        int selectedModel = static_cast<int>(entity->material->shadingModel);
+        const bool changed = ImGui::Combo("Shading Model", &selectedModel,
+                                          shadingModels, IM_ARRAYSIZE(shadingModels));
+        if (changed && selectedModel >= 0 && selectedModel <= 2) {
+          entity->material->shadingModel = static_cast<ShadingModel>(selectedModel);
+        }
+        trackLastItem(before, changed);
+      }
+      ImGui::Separator();
       ImGui::TextDisabled("METALLIC / ROUGHNESS PBR DATA");
       {
         const SceneSnapshot before = scene.snapshot();
