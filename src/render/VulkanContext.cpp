@@ -1937,14 +1937,42 @@ void VulkanContext::cleanupHdrResources() {
 }
 
 void VulkanContext::cleanupShadowResources() {
-  if (shadowFramebuffer_ != VK_NULL_HANDLE) { vkDestroyFramebuffer(device_, shadowFramebuffer_, nullptr); shadowFramebuffer_ = VK_NULL_HANDLE; }
-  if (shadowPipeline_ != VK_NULL_HANDLE) { vkDestroyPipeline(device_, shadowPipeline_, nullptr); shadowPipeline_ = VK_NULL_HANDLE; }
-  if (shadowPipelineLayout_ != VK_NULL_HANDLE) { vkDestroyPipelineLayout(device_, shadowPipelineLayout_, nullptr); shadowPipelineLayout_ = VK_NULL_HANDLE; }
-  if (shadowRenderPass_ != VK_NULL_HANDLE) { vkDestroyRenderPass(device_, shadowRenderPass_, nullptr); shadowRenderPass_ = VK_NULL_HANDLE; }
-  if (shadowSampler_ != VK_NULL_HANDLE) { vkDestroySampler(device_, shadowSampler_, nullptr); shadowSampler_ = VK_NULL_HANDLE; }
-  if (shadowImageView_ != VK_NULL_HANDLE) { vkDestroyImageView(device_, shadowImageView_, nullptr); shadowImageView_ = VK_NULL_HANDLE; }
-  if (shadowImage_ != VK_NULL_HANDLE) { vkDestroyImage(device_, shadowImage_, nullptr); shadowImage_ = VK_NULL_HANDLE; }
-  if (shadowImageMemory_ != VK_NULL_HANDLE) { vkFreeMemory(device_, shadowImageMemory_, nullptr); shadowImageMemory_ = VK_NULL_HANDLE; }
+  for (auto& framebuffer : shadowFramebuffers_) {
+    if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
+    framebuffer = VK_NULL_HANDLE;
+  }
+  if (shadowPipeline_ != VK_NULL_HANDLE) {
+    vkDestroyPipeline(device_, shadowPipeline_, nullptr);
+    shadowPipeline_ = VK_NULL_HANDLE;
+  }
+  if (shadowPipelineLayout_ != VK_NULL_HANDLE) {
+    vkDestroyPipelineLayout(device_, shadowPipelineLayout_, nullptr);
+    shadowPipelineLayout_ = VK_NULL_HANDLE;
+  }
+  if (shadowRenderPass_ != VK_NULL_HANDLE) {
+    vkDestroyRenderPass(device_, shadowRenderPass_, nullptr);
+    shadowRenderPass_ = VK_NULL_HANDLE;
+  }
+  if (shadowSampler_ != VK_NULL_HANDLE) {
+    vkDestroySampler(device_, shadowSampler_, nullptr);
+    shadowSampler_ = VK_NULL_HANDLE;
+  }
+  for (auto& view : shadowCascadeViews_) {
+    if (view != VK_NULL_HANDLE) vkDestroyImageView(device_, view, nullptr);
+    view = VK_NULL_HANDLE;
+  }
+  if (shadowImageView_ != VK_NULL_HANDLE) {
+    vkDestroyImageView(device_, shadowImageView_, nullptr);
+    shadowImageView_ = VK_NULL_HANDLE;
+  }
+  if (shadowImage_ != VK_NULL_HANDLE) {
+    vkDestroyImage(device_, shadowImage_, nullptr);
+    shadowImage_ = VK_NULL_HANDLE;
+  }
+  if (shadowImageMemory_ != VK_NULL_HANDLE) {
+    vkFreeMemory(device_, shadowImageMemory_, nullptr);
+    shadowImageMemory_ = VK_NULL_HANDLE;
+  }
 }
 
 void VulkanContext::cleanupSwapchain() {
