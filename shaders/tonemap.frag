@@ -6,6 +6,7 @@ layout(set = 0, binding = 0) uniform sampler2D hdrScene;
 
 layout(push_constant) uniform ToneMapSettings {
   int swapchainIsSrgb;
+  float exposureMultiplier;
 } settings;
 
 vec3 acesFitted(vec3 color) {
@@ -19,7 +20,7 @@ vec3 acesFitted(vec3 color) {
 }
 
 void main() {
-  vec3 hdr = max(texture(hdrScene, uv).rgb, vec3(0.0));
+  vec3 hdr = max(texture(hdrScene, uv).rgb * max(settings.exposureMultiplier, 0.0), vec3(0.0));
   vec3 mapped = acesFitted(hdr);
   // sRGB swapchain images perform the linear-to-sRGB conversion in hardware.
   if (settings.swapchainIsSrgb == 0) {
