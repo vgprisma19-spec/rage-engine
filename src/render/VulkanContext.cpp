@@ -1,3 +1,10 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+
 #include "render/VulkanContext.hpp"
 #include "render/RenderGraph.hpp"
 #include "render/ViewFrustum.hpp"
@@ -21,8 +28,6 @@
 #include <system_error>
 #include <new>
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
 #include <windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
