@@ -774,9 +774,9 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
                                 instance.material.emissiveStrength);
   data.lightDirectionIntensity = glm::vec4(
     instance.directionalLight.direction, instance.directionalLight.intensity);
-  data.lightColor = glm::vec4(instance.directionalLight.color, 1.0F);
+  data.lightColor = glm::vec4(instance.directionalLight.color, instance.directionalLight.castShadows ? 1.0F : 0.0F);
   data.cameraPosition = glm::vec4(camera_.position(), 1.0F);
-  data.cameraForward = glm::vec4(camera_.forward(), 0.0F);
+  data.cameraForward = glm::vec4(camera_.forward(), instance.receiveShadows ? 1.0F : 0.0F);
   data.lightViewProjection = shadowViewProjections_;
   data.shadowCascadeSplits = shadowCascadeSplits_;
 
@@ -1599,6 +1599,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
         vkCmdSetScissor(commandBuffer, 0, 1, &shadowScissor);
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipeline_);
         for (const auto& instance : instances) {
+          if (!instance.castShadows || !instance.directionalLight.castShadows) continue;
           const TransformPushConstants transform{shadowViewProjections_[cascade] * instance.model};
           vkCmdPushConstants(commandBuffer, shadowPipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
                              0, sizeof(TransformPushConstants), &transform);
