@@ -213,7 +213,8 @@ VulkanContext::~VulkanContext() {
 bool VulkanContext::initialize(GLFWwindow* window) {
   if (!window || !createInstance()) return false;
   if (!checkVk(glfwCreateWindowSurface(instance_, window, nullptr, &surface_), "glfwCreateWindowSurface")) return false;
-  if (!selectPhysicalDevice() || !createLogicalDevice()) return false;
+  if (!selectPhysicalDevice() || !createLogicalDevice() ||
+      !createDrawDescriptorResources()) return false;
 
   if (!createSwapchain(window) || !createImageViews() || !createDepthResources() ||
       !createRenderPass() || !createGraphicsPipeline() || !createFramebuffers() ||
@@ -655,6 +656,150 @@ void VulkanContext::destroyImportedMeshBuffers() {
   importedMeshBuffers_.clear();
 }
 
+bool VulkanContext::createDrawDescriptorResources() {
+  VkDescriptorSetLayoutBinding binding{};
+  binding.binding = 0;
+  binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+  binding.descriptorCount = 1;
+  binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+
+  VkDescriptorSetLayoutCreateInfo layoutInfo{
+    VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
+  };
+  layoutInfo.bindingCount = 1;
+  layoutInfo.pBindings = &binding;
+  if (!checkVk(vkCreateDescriptorSetLayout(device_, &layoutInfo, nullptr,
+                                            &drawDescriptorSetLayout_),
+               "vkCreateDescriptorSetLayout(draw data)")) return false;
+
+  VkDescriptorPoolSize poolSize{};
+  poolSize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+  poolSize.descriptorCount = 8192;
+
+  VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+  poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+  poolInfo.maxSets = 8192;
+  poolInfo.poolSizeCount = 1;
+  poolInfo.pPoolSizes = &poolSize;
+  if (!checkVk(vkCreateDescriptorPool(device_, &poolInfo, nullptr, &drawDescriptorPool_),
+               "vkCreateDescriptorPool(draw data)")) {
+    vkDestroyDescriptorSetLayout(device_, drawDescriptorSetLayout_, nullptr);
+    drawDescriptorSetLayout_ = VK_NULL_HANDLE;
+    return false;
+  }
+  return true;
+}
+
+bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
+  if (drawUniformResources_.contains(entityId)) return true;
+  if (drawDescriptorSetLayout_ == VK_NULL_HANDLE || drawDescriptorPool_ == VK_NULL_HANDLE) {
+    return false;
+  }
+
+  DrawUniformResources resources;
+  for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
+    if (!createBuffer(sizeof(DrawUniformData), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                      resources.buffers[frame], resources.memories[frame])) {
+      for (std::uint32_t cleanup = 0; cleanup < kFramesInFlight; ++cleanup) {
+        if (resources.buffers[cleanup] != VK_NULL_HANDLE)
+          vkDestroyBuffer(device_, resources.buffers[cleanup], nullptr);
+        if (resources.memories[cleanup] != VK_NULL_HANDLE)
+          vkFreeMemory(device_, resources.memories[cleanup], nullptr);
+      }
+      return false;
+    }
+  }
+
+  const std::array layouts{drawDescriptorSetLayout_, drawDescriptorSetLayout_};
+  VkDescriptorSetAllocateInfo allocation{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+  allocation.descriptorPool = drawDescriptorPool_;
+  allocation.descriptorSetCount = static_cast<std::uint32_t>(layouts.size());
+  allocation.pSetLayouts = layouts.data();
+  if (!checkVk(vkAllocateDescriptorSets(device_, &allocation, resources.descriptorSets.data()),
+               "vkAllocateDescriptorSets(draw data)")) {
+    for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
+      vkDestroyBuffer(device_, resources.buffers[frame], nullptr);
+      vkFreeMemory(device_, resources.memories[frame], nullptr);
+    }
+    return false;
+  }
+
+  for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
+    VkDescriptorBufferInfo bufferInfo{};
+    bufferInfo.buffer = resources.buffers[frame];
+    bufferInfo.offset = 0;
+    bufferInfo.range = sizeof(DrawUniformData);
+
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = resources.descriptorSets[frame];
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    write.pBufferInfo = &bufferInfo;
+    vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
+  }
+
+  drawUniformResources_.emplace(entityId, std::move(resources));
+  return true;
+}
+
+bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
+                                      std::uint32_t frameIndex) {
+  const auto found = drawUniformResources_.find(instance.entityId);
+  if (found == drawUniformResources_.end() || frameIndex >= kFramesInFlight) return false;
+
+  DrawUniformData data;
+  data.model = instance.model;
+  data.baseColor = instance.material.baseColor;
+  data.materialParams = {
+    std::clamp(instance.material.metallic, 0.0F, 1.0F),
+    std::clamp(instance.material.roughness, 0.04F, 1.0F),
+    std::clamp(instance.material.ambientOcclusion, 0.0F, 1.0F),
+    static_cast<float>(instance.material.shadingModel)
+  };
+  data.emissiveData = glm::vec4(instance.material.emissiveColor,
+                                instance.material.emissiveStrength);
+  data.lightDirectionIntensity = glm::vec4(
+    instance.directionalLight.direction, instance.directionalLight.intensity);
+  data.lightColor = glm::vec4(instance.directionalLight.color, 1.0F);
+  data.cameraPosition = glm::vec4(camera_.position(), 1.0F);
+
+  void* mapped = nullptr;
+  if (!checkVk(vkMapMemory(device_, found->second.memories[frameIndex], 0,
+                           sizeof(DrawUniformData), 0, &mapped),
+               "vkMapMemory(draw uniform)")) return false;
+  std::memcpy(mapped, &data, sizeof(DrawUniformData));
+  vkUnmapMemory(device_, found->second.memories[frameIndex]);
+  return true;
+}
+
+void VulkanContext::destroyDrawUniformResources(std::uint64_t entityId) {
+  const auto found = drawUniformResources_.find(entityId);
+  if (found == drawUniformResources_.end()) return;
+
+  if (device_ != VK_NULL_HANDLE && drawDescriptorPool_ != VK_NULL_HANDLE &&
+      found->second.descriptorSets[0] != VK_NULL_HANDLE) {
+    vkFreeDescriptorSets(device_, drawDescriptorPool_, kFramesInFlight,
+                         found->second.descriptorSets.data());
+  }
+  if (device_ != VK_NULL_HANDLE) {
+    for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
+      if (found->second.buffers[frame] != VK_NULL_HANDLE)
+        vkDestroyBuffer(device_, found->second.buffers[frame], nullptr);
+      if (found->second.memories[frame] != VK_NULL_HANDLE)
+        vkFreeMemory(device_, found->second.memories[frame], nullptr);
+    }
+  }
+  drawUniformResources_.erase(found);
+}
+
+void VulkanContext::destroyAllDrawUniformResources() {
+  while (!drawUniformResources_.empty()) {
+    destroyDrawUniformResources(drawUniformResources_.begin()->first);
+  }
+}
+
 bool VulkanContext::createSwapchain(GLFWwindow* window) {
   const auto support = querySwapchainSupport(physicalDevice_, surface_);
   if (support.formats.empty() || support.presentModes.empty()) {
@@ -976,6 +1121,8 @@ bool VulkanContext::createGraphicsPipeline() {
   pushRange.offset = 0;
   pushRange.size = sizeof(TransformPushConstants);
   VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+  layoutInfo.setLayoutCount = 1;
+  layoutInfo.pSetLayouts = &drawDescriptorSetLayout_;
   layoutInfo.pushConstantRangeCount = 1;
   layoutInfo.pPushConstantRanges = &pushRange;
 
