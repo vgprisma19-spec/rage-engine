@@ -229,7 +229,7 @@ bool VulkanContext::initialize(GLFWwindow* window) {
   return true;
 }
 
-bool VulkanContext::createInstance() {bool VulkanContext::createInstance() {
+bool VulkanContext::createInstance() {
   std::uint32_t extensionCount = 0;
   const char** extensions = glfwGetRequiredInstanceExtensions(&extensionCount);
   if (!extensions || extensionCount == 0) {
@@ -682,7 +682,7 @@ bool VulkanContext::createDrawDescriptorResources() {
   return true;
 }
 
-bool VulkanContext::ensureDrawUniformResources(bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
+bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
   if (drawUniformResources_.contains(entityId)) return true;
   if (drawDescriptorSetLayout_ == VK_NULL_HANDLE || drawDescriptorPool_ == VK_NULL_HANDLE) {
     return false;
@@ -741,7 +741,7 @@ bool VulkanContext::ensureDrawUniformResources(bool VulkanContext::ensureDrawUni
     vkUpdateDescriptorSets(device_, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
   }
 
-  drawUniformResources_.emplace(entityId, std::move(resources));  drawUniformResources_.emplace(entityId, std::move(resources));
+  drawUniformResources_.emplace(entityId, std::move(resources));
   return true;
 }
 
@@ -1239,7 +1239,7 @@ bool VulkanContext::createRenderPass() {
   return checkVk(vkCreateRenderPass(device_, &presentInfo, nullptr, &renderPass_), "vkCreateRenderPass(presentation)");
 }
 
-bool VulkanContext::loadShader(bool VulkanContext::loadShader(const std::filesystem::path& path, std::vector<std::uint32_t>& code) const {
+bool VulkanContext::loadShader(const std::filesystem::path& path, std::vector<std::uint32_t>& code) const {
   std::ifstream file(path, std::ios::ate | std::ios::binary);
   if (!file.is_open()) {
     std::cerr << "Could not open shader bytecode: " << path.string() << '\n';
@@ -1422,7 +1422,7 @@ bool VulkanContext::createSceneFramebuffers() {
   return true;
 }
 
-bool VulkanContext::createCommandPool() {bool VulkanContext::createCommandPool() {
+bool VulkanContext::createCommandPool() {
   VkCommandPoolCreateInfo info{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
   info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   info.queueFamilyIndex = graphicsFamily_;
