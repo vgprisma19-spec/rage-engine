@@ -45,7 +45,10 @@ struct MeshRendererComponent {
   bool receiveShadows{true};
 };
 
+enum class ShadingModel : std::uint8_t { Pbr = 0, Toon = 1, Unlit = 2 };
+
 struct MaterialComponent {
+  ShadingModel shadingModel{ShadingModel::Pbr};
   glm::vec4 baseColor{0.78F, 0.80F, 0.86F, 1.0F};
   float metallic{0.0F};
   float roughness{0.75F};
@@ -90,6 +93,8 @@ struct RenderInstance {
   glm::mat4 model{1.0F};
   std::uint64_t entityId{0};
   std::shared_ptr<const MeshGeometry> mesh;
+  MaterialComponent material;
+  DirectionalLightComponent directionalLight;
 };
 
 struct SceneSnapshot {
