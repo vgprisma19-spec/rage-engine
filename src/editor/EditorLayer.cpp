@@ -665,6 +665,11 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       entity->directionalLight.emplace();
       recordCommand(scene, before, "Add Directional Light component");
     }
+    if (!entity->rigidBody && ImGui::MenuItem("Rigid Body")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->rigidBody.emplace();
+      recordCommand(scene, before, "Add Rigid Body component");
+    }
     ImGui::EndPopup();
   }
 
@@ -841,6 +846,40 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         entity->directionalLight.reset();
         recordCommand(scene, before, "Remove Directional Light component");
       }
+    }
+  }
+
+  if (entity->rigidBody && ImGui::CollapsingHeader("Rigid Body", ImGuiTreeNodeFlags_DefaultOpen)) {
+    {
+      const SceneSnapshot before = scene.snapshot();
+      const bool changed = ImGui::Checkbox("Dynamic", &entity->rigidBody->dynamic);
+      trackLastItem(before, changed);
+    }
+    {
+      const SceneSnapshot before = scene.snapshot();
+      const bool changed = ImGui::DragFloat("Mass (kg)", &entity->rigidBody->mass, 0.05F, 0.001F, 100000.0F);
+      trackLastItem(before, changed);
+    }
+    {
+      const SceneSnapshot before = scene.snapshot();
+      const bool changed = ImGui::DragFloat("Collision Radius", &entity->rigidBody->radius, 0.025F, 0.01F, 1000.0F);
+      trackLastItem(before, changed);
+    }
+    {
+      const SceneSnapshot before = scene.snapshot();
+      const bool changed = ImGui::SliderFloat("Restitution", &entity->rigidBody->restitution, 0.0F, 1.0F);
+      trackLastItem(before, changed);
+    }
+    {
+      const SceneSnapshot before = scene.snapshot();
+      const bool changed = ImGui::DragFloat3("Velocity", glm::value_ptr(entity->rigidBody->velocity), 0.05F);
+      trackLastItem(before, changed);
+    }
+    ImGui::TextDisabled("Sphere collision + ground plane physics baseline");
+    if (ImGui::SmallButton("Remove Rigid Body")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->rigidBody.reset();
+      recordCommand(scene, before, "Remove Rigid Body component");
     }
   }
 
