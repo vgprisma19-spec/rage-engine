@@ -684,9 +684,8 @@ bool VulkanContext::createDrawDescriptorResources() {
 
 bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
   if (drawUniformResources_.contains(entityId)) return true;
-  if (drawDescriptorSetLayout_ == VK_NULL_HANDLE || drawDescriptorPool_ == VK_NULL_HANDLE) {
-    return false;
-  }
+  if (drawDescriptorSetLayout_ == VK_NULL_HANDLE || drawDescriptorPool_ == VK_NULL_HANDLE ||
+      shadowSampler_ == VK_NULL_HANDLE || shadowImageView_ == VK_NULL_HANDLE) return false;
 
   DrawUniformResources resources;
   for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
@@ -694,10 +693,8 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                       resources.buffers[frame], resources.memories[frame])) {
       for (std::uint32_t cleanup = 0; cleanup < kFramesInFlight; ++cleanup) {
-        if (resources.buffers[cleanup] != VK_NULL_HANDLE)
-          vkDestroyBuffer(device_, resources.buffers[cleanup], nullptr);
-        if (resources.memories[cleanup] != VK_NULL_HANDLE)
-          vkFreeMemory(device_, resources.memories[cleanup], nullptr);
+        if (resources.buffers[cleanup] != VK_NULL_HANDLE) vkDestroyBuffer(device_, resources.buffers[cleanup], nullptr);
+        if (resources.memories[cleanup] != VK_NULL_HANDLE) vkFreeMemory(device_, resources.memories[cleanup], nullptr);
       }
       return false;
     }
@@ -717,26 +714,28 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
     return false;
   }
 
-  if (shadowSampler_ == VK_NULL_HANDLE || shadowImageView_ == VK_NULL_HANDLE) {
-    for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
-      vkDestroyBuffer(device_, resources.buffers[frame], nullptr);
-      vkFreeMemory(device_, resources.memories[frame], nullptr);
-    }
-    vkFreeDescriptorSets(device_, drawDescriptorPool_, kFramesInFlight, resources.descriptorSets.data());
-    return false;
-  }
   for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
     VkDescriptorBufferInfo bufferInfo{};
-    bufferInfo.buffer = resources.buffers[frame]; bufferInfo.offset = 0; bufferInfo.range = sizeof(DrawUniformData);
+    bufferInfo.buffer = resources.buffers[frame];
+    bufferInfo.offset = 0;
+    bufferInfo.range = sizeof(DrawUniformData);
     VkDescriptorImageInfo shadowInfo{};
-    shadowInfo.sampler = shadowSampler_; shadowInfo.imageView = shadowImageView_;
+    shadowInfo.sampler = shadowSampler_;
+    shadowInfo.imageView = shadowImageView_;
     shadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+
     std::array<VkWriteDescriptorSet, 2> writes{};
-    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[0].dstSet = resources.descriptorSets[frame];
-    writes[0].dstBinding = 0; writes[0].descriptorCount = 1; writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[0].dstSet = resources.descriptorSets[frame];
+    writes[0].dstBinding = 0;
+    writes[0].descriptorCount = 1;
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     writes[0].pBufferInfo = &bufferInfo;
-    writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[1].dstSet = resources.descriptorSets[frame];
-    writes[1].dstBinding = 1; writes[1].descriptorCount = 1; writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[1].dstSet = resources.descriptorSets[frame];
+    writes[1].dstBinding = 1;
+    writes[1].descriptorCount = 1;
+    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     writes[1].pImageInfo = &shadowInfo;
     vkUpdateDescriptorSets(device_, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
   }
@@ -1460,96 +1459,117 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   if (!checkVk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer")) return false;
 
-  std::array<VkClearValue, 2> clearValues{};
-  clearValues[0].color = {{0.025F, 0.035F, 0.060F, 1.0F}};
-  clearValues[1].depthStencil = {1.0F, 0};
-
-  VkRenderPassBeginInfo renderInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-  renderInfo.renderPass = renderPass_;
-  renderInfo.framebuffer = swapchainFramebuffers_[imageIndex];
-  renderInfo.renderArea.offset = {0, 0};
-  renderInfo.renderArea.extent = swapchainExtent_;
-  renderInfo.clearValueCount = static_cast<std::uint32_t>(clearValues.size());
-  renderInfo.pClearValues = clearValues.data();
-
-  vkCmdBeginRenderPass(commandBuffer, &renderInfo, VK_SUBPASS_CONTENTS_INLINE);
-  vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline_);
-
   const float framebufferWidth = static_cast<float>(swapchainExtent_.width);
   const float framebufferHeight = static_cast<float>(swapchainExtent_.height);
   const bool hasViewport = viewportRect.z > 1.0F && viewportRect.w > 1.0F;
-
   const float viewportX = hasViewport
     ? std::clamp(viewportRect.x, 0.0F, std::max(framebufferWidth - 1.0F, 0.0F)) : 0.0F;
   const float viewportY = hasViewport
     ? std::clamp(viewportRect.y, 0.0F, std::max(framebufferHeight - 1.0F, 0.0F)) : 0.0F;
   const float viewportRight = hasViewport
-    ? std::clamp(viewportRect.x + viewportRect.z, viewportX + 1.0F, framebufferWidth)
-    : framebufferWidth;
+    ? std::clamp(viewportRect.x + viewportRect.z, viewportX + 1.0F, framebufferWidth) : framebufferWidth;
   const float viewportBottom = hasViewport
-    ? std::clamp(viewportRect.y + viewportRect.w, viewportY + 1.0F, framebufferHeight)
-    : framebufferHeight;
+    ? std::clamp(viewportRect.y + viewportRect.w, viewportY + 1.0F, framebufferHeight) : framebufferHeight;
 
   VkViewport viewport{};
-  viewport.x = viewportX;
-  viewport.y = viewportY;
-  viewport.width = viewportRight - viewportX;
-  viewport.height = viewportBottom - viewportY;
-  viewport.minDepth = 0.0F;
-  viewport.maxDepth = 1.0F;
-  vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
-
+  viewport.x = viewportX; viewport.y = viewportY;
+  viewport.width = viewportRight - viewportX; viewport.height = viewportBottom - viewportY;
+  viewport.minDepth = 0.0F; viewport.maxDepth = 1.0F;
   const auto scissorX = static_cast<std::int32_t>(std::floor(viewportX));
   const auto scissorY = static_cast<std::int32_t>(std::floor(viewportY));
   const auto scissorRight = static_cast<std::uint32_t>(std::ceil(viewportRight));
   const auto scissorBottom = static_cast<std::uint32_t>(std::ceil(viewportBottom));
-  VkRect2D scissor{
+  VkRect2D viewportScissor{
     {scissorX, scissorY},
     {std::max(1U, scissorRight - static_cast<std::uint32_t>(scissorX)),
      std::max(1U, scissorBottom - static_cast<std::uint32_t>(scissorY))}
   };
-  vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-  const VkDeviceSize vertexOffset = 0;
-  const float fallbackAspect = static_cast<float>(swapchainExtent_.width) /
-                                static_cast<float>(std::max(swapchainExtent_.height, 1U));
+  const float fallbackAspect = framebufferWidth / std::max(framebufferHeight, 1.0F);
   const glm::mat4 viewProjection = camera_.viewProjection(
     viewportAspect > 0.01F ? viewportAspect : fallbackAspect);
+  const VkDeviceSize vertexOffset = 0;
 
   RenderGraph frameGraph;
   if (!frameGraph.addPass({
-    "Opaque Geometry",
-    {{"sceneColor", RenderResourceAccess::Write},
-     {"sceneDepth", RenderResourceAccess::Write}},
+    "Directional Shadow Map",
+    {{"directionalShadowDepth", RenderResourceAccess::Write}},
     {},
-    [this, commandBuffer, &instances, viewProjection, vertexOffset]() {
+    [this, commandBuffer, &instances, vertexOffset]() {
+      VkClearValue shadowClear{};
+      shadowClear.depthStencil = {1.0F, 0};
+      VkRenderPassBeginInfo shadowInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+      shadowInfo.renderPass = shadowRenderPass_;
+      shadowInfo.framebuffer = shadowFramebuffer_;
+      shadowInfo.renderArea.offset = {0, 0};
+      shadowInfo.renderArea.extent = shadowExtent_;
+      shadowInfo.clearValueCount = 1;
+      shadowInfo.pClearValues = &shadowClear;
+      vkCmdBeginRenderPass(commandBuffer, &shadowInfo, VK_SUBPASS_CONTENTS_INLINE);
+      VkViewport shadowViewport{0.0F, 0.0F,
+        static_cast<float>(shadowExtent_.width), static_cast<float>(shadowExtent_.height), 0.0F, 1.0F};
+      VkRect2D shadowScissor{{0, 0}, shadowExtent_};
+      vkCmdSetViewport(commandBuffer, 0, 1, &shadowViewport);
+      vkCmdSetScissor(commandBuffer, 0, 1, &shadowScissor);
+      vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipeline_);
       for (const auto& instance : instances) {
-        const auto uniform = drawUniformResources_.find(instance.entityId);
-        if (uniform == drawUniformResources_.end()) return false;
-
-        const TransformPushConstants transforms{viewProjection * instance.model};
-        vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
-                           0, sizeof(TransformPushConstants), &transforms);
-        const VkDescriptorSet drawSet = uniform->second.descriptorSets[currentFrame_];
-        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                pipelineLayout_, 0, 1, &drawSet, 0, nullptr);
-
+        const TransformPushConstants transform{shadowViewProjection_ * instance.model};
+        vkCmdPushConstants(commandBuffer, shadowPipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
+                           0, sizeof(TransformPushConstants), &transform);
         if (instance.mesh) {
-          const auto meshBuffers = importedMeshBuffers_.find(instance.entityId);
-          if (meshBuffers == importedMeshBuffers_.end()) return false;
-          const VkDeviceSize importedOffset = 0;
-          vkCmdBindVertexBuffers(commandBuffer, 0, 1,
-                                 &meshBuffers->second.vertex, &importedOffset);
-          vkCmdBindIndexBuffer(commandBuffer, meshBuffers->second.index, 0,
-                               VK_INDEX_TYPE_UINT32);
-          vkCmdDrawIndexed(commandBuffer, meshBuffers->second.indexCount, 1, 0, 0, 0);
+          const auto mesh = importedMeshBuffers_.find(instance.entityId);
+          if (mesh == importedMeshBuffers_.end()) {
+            vkCmdEndRenderPass(commandBuffer);
+            return false;
+          }
+          const VkDeviceSize offset = 0;
+          vkCmdBindVertexBuffers(commandBuffer, 0, 1, &mesh->second.vertex, &offset);
+          vkCmdBindIndexBuffer(commandBuffer, mesh->second.index, 0, VK_INDEX_TYPE_UINT32);
+          vkCmdDrawIndexed(commandBuffer, mesh->second.indexCount, 1, 0, 0, 0);
         } else {
           vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
           vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
           vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
         }
       }
+      vkCmdEndRenderPass(commandBuffer);
+      return true;
+    }
+  })) {
+    std::cerr << "Could not add directional shadow pass to the render graph.\\n";
+    return false;
+  }
 
+  if (!frameGraph.addPass({
+    "Opaque Geometry",
+    {{"hdrSceneColor", RenderResourceAccess::Write},
+     {"sceneDepth", RenderResourceAccess::Write},
+     {"directionalShadowDepth", RenderResourceAccess::Read}},
+    {"Directional Shadow Map"},
+    [this, commandBuffer, &instances, viewProjection, vertexOffset]() {
+      vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline_);
+      for (const auto& instance : instances) {
+        const auto uniform = drawUniformResources_.find(instance.entityId);
+        if (uniform == drawUniformResources_.end()) return false;
+        const TransformPushConstants transforms{viewProjection * instance.model};
+        vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT,
+                           0, sizeof(TransformPushConstants), &transforms);
+        const VkDescriptorSet drawSet = uniform->second.descriptorSets[currentFrame_];
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                pipelineLayout_, 0, 1, &drawSet, 0, nullptr);
+        if (instance.mesh) {
+          const auto mesh = importedMeshBuffers_.find(instance.entityId);
+          if (mesh == importedMeshBuffers_.end()) return false;
+          const VkDeviceSize offset = 0;
+          vkCmdBindVertexBuffers(commandBuffer, 0, 1, &mesh->second.vertex, &offset);
+          vkCmdBindIndexBuffer(commandBuffer, mesh->second.index, 0, VK_INDEX_TYPE_UINT32);
+          vkCmdDrawIndexed(commandBuffer, mesh->second.indexCount, 1, 0, 0, 0);
+        } else {
+          vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
+          vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+          vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
+        }
+      }
       const auto gridUniform = drawUniformResources_.find(0);
       if (gridIndexCount_ > 0 && gridUniform != drawUniformResources_.end()) {
         const TransformPushConstants gridTransforms{viewProjection};
@@ -1566,35 +1586,85 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       return true;
     }
   })) {
-    std::cerr << "Could not add opaque geometry pass to the render graph.\n";
+    std::cerr << "Could not add opaque geometry pass to the render graph.\\n";
     return false;
   }
 
+  bool presentationPassActive = false;
   if (!frameGraph.addPass({
-    "Editor Overlay",
-    {{"sceneColor", RenderResourceAccess::ReadWrite}},
+    "ACES Tone Mapping",
+    {{"hdrSceneColor", RenderResourceAccess::Read},
+     {"presentColor", RenderResourceAccess::Write}},
     {"Opaque Geometry"},
-    [this, commandBuffer]() {
-      if (imguiVulkanInitialized_) {
-        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
-      }
+    [this, commandBuffer, imageIndex, &viewport, &viewportScissor, &presentationPassActive]() {
+      vkCmdEndRenderPass(commandBuffer);
+      VkClearValue clear{};
+      clear.color = {{0.012F, 0.016F, 0.026F, 1.0F}};
+      VkRenderPassBeginInfo presentInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+      presentInfo.renderPass = renderPass_;
+      presentInfo.framebuffer = swapchainFramebuffers_[imageIndex];
+      presentInfo.renderArea.offset = {0, 0};
+      presentInfo.renderArea.extent = swapchainExtent_;
+      presentInfo.clearValueCount = 1;
+      presentInfo.pClearValues = &clear;
+      vkCmdBeginRenderPass(commandBuffer, &presentInfo, VK_SUBPASS_CONTENTS_INLINE);
+      presentationPassActive = true;
+      vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+      vkCmdSetScissor(commandBuffer, 0, 1, &viewportScissor);
+      vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, toneMapPipeline_);
+      if (imageIndex >= toneMapDescriptorSets_.size()) return false;
+      const VkDescriptorSet toneSet = toneMapDescriptorSets_[imageIndex];
+      vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              toneMapPipelineLayout_, 0, 1, &toneSet, 0, nullptr);
+      const std::int32_t isSrgb = swapchainIsSrgb_ ? 1 : 0;
+      vkCmdPushConstants(commandBuffer, toneMapPipelineLayout_, VK_SHADER_STAGE_FRAGMENT_BIT,
+                         0, sizeof(isSrgb), &isSrgb);
+      vkCmdDraw(commandBuffer, 3, 1, 0, 0);
       return true;
     }
   })) {
-    std::cerr << "Could not add editor overlay pass to the render graph.\n";
+    std::cerr << "Could not add ACES tone-mapping pass to the render graph.\\n";
+    return false;
+  }
+  if (!frameGraph.addPass({
+    "Editor Overlay",
+    {{"presentColor", RenderResourceAccess::ReadWrite}},
+    {"ACES Tone Mapping"},
+    [this, commandBuffer]() {
+      if (imguiVulkanInitialized_) ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
+      return true;
+    }
+  })) {
+    std::cerr << "Could not add editor overlay pass to the render graph.\\n";
     return false;
   }
 
   std::string graphError;
   if (!frameGraph.compile(&graphError)) {
-    std::cerr << "Render graph compilation failed: " << graphError << '\n';
-    return false;
-  }
-  if (!frameGraph.execute(&graphError)) {
-    std::cerr << "Render graph execution failed: " << graphError << '\n';
+    std::cerr << "Render graph compilation failed: " << graphError << '\\n';
     return false;
   }
 
+  VkClearValue sceneClear[2]{};
+  sceneClear[0].color = {{0.025F, 0.035F, 0.060F, 1.0F}};
+  sceneClear[1].depthStencil = {1.0F, 0};
+  VkRenderPassBeginInfo sceneInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+  sceneInfo.renderPass = sceneRenderPass_;
+  sceneInfo.framebuffer = sceneFramebuffers_[imageIndex];
+  sceneInfo.renderArea.offset = {0, 0};
+  sceneInfo.renderArea.extent = swapchainExtent_;
+  sceneInfo.clearValueCount = 2;
+  sceneInfo.pClearValues = sceneClear;
+  vkCmdBeginRenderPass(commandBuffer, &sceneInfo, VK_SUBPASS_CONTENTS_INLINE);
+  vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+  vkCmdSetScissor(commandBuffer, 0, 1, &viewportScissor);
+
+  if (!frameGraph.execute(&graphError)) {
+    std::cerr << "Render graph execution failed: " << graphError << '\\n';
+    if (presentationPassActive) vkCmdEndRenderPass(commandBuffer);
+    else vkCmdEndRenderPass(commandBuffer);
+    return false;
+  }
   vkCmdEndRenderPass(commandBuffer);
   return checkVk(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
 }
@@ -1607,6 +1677,19 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float
   const bool allowKeyboard = viewportHovered && !io.WantTextInput;
   camera_.update(window, deltaSeconds, allowKeyboard, viewportHovered,
                  viewportHovered ? io.MouseWheel : 0.0F, focusPoint);
+
+  glm::vec3 lightDirection = instances.empty()
+    ? glm::vec3(-0.4F, -1.0F, -0.3F)
+    : instances.front().directionalLight.direction;
+  if (glm::dot(lightDirection, lightDirection) < 0.0001F) lightDirection = {-0.4F, -1.0F, -0.3F};
+  lightDirection = glm::normalize(lightDirection);
+  const glm::vec3 shadowTarget = camera_.position();
+  const glm::vec3 lightUp = std::abs(glm::dot(lightDirection, glm::vec3(0.0F, 1.0F, 0.0F))) > 0.98F
+    ? glm::vec3(0.0F, 0.0F, 1.0F) : glm::vec3(0.0F, 1.0F, 0.0F);
+  const glm::mat4 lightView = glm::lookAt(shadowTarget - lightDirection * 120.0F, shadowTarget, lightUp);
+  glm::mat4 lightProjection = glm::ortho(-80.0F, 80.0F, -80.0F, 80.0F, 0.1F, 250.0F);
+  lightProjection[1][1] *= -1.0F;
+  shadowViewProjection_ = lightProjection * lightView;
 
   if (!checkVk(vkWaitForFences(device_, 1, &inFlightFences_[currentFrame_], VK_TRUE,
                                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences")) return false;
