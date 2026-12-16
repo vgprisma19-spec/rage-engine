@@ -86,11 +86,27 @@ void Engine::run(){
   graphics_.beginEditorFrame();
   editor_.render(scene_,graphics_.camera());
   const Entity* selected=scene_.findEntity(editor_.selectedEntity());
-  const glm::vec3 focusPoint=selected?scene_.worldPosition(selected->id):glm::vec3(0.0F);
+  glm::vec3 focusPoint{0.0F};
+  float focusRadius=1.7320508F;
+  if(selected){
+   const glm::mat4 world=scene_.worldMatrix(selected->id);
+   glm::vec3 boundsMin{-1.0F},boundsMax{1.0F};
+   if(selected->meshRenderer&&selected->meshRenderer->geometry){
+    boundsMin=selected->meshRenderer->geometry->boundsMin;
+    boundsMax=selected->meshRenderer->geometry->boundsMax;
+   }
+   const glm::vec3 localCenter=(boundsMin+boundsMax)*0.5F;
+   const glm::vec3 halfExtent=(boundsMax-boundsMin)*0.5F;
+   focusPoint=glm::vec3(world*glm::vec4(localCenter,1.0F));
+   const glm::mat3 basis(world);
+   const glm::vec3 worldHalfExtent=glm::abs(basis[0])*halfExtent.x+
+      glm::abs(basis[1])*halfExtent.y+glm::abs(basis[2])*halfExtent.z;
+   focusRadius=std::max(glm::length(worldHalfExtent),0.1F);
+  }
   const auto instances=scene_.renderInstances();
   if(!graphics_.drawFrame(window_.nativeHandle(),window_.consumeFramebufferResized(),dt,
                           editor_.viewportHovered(),editor_.viewportAspect(),editor_.viewportRect(),
-                          focusPoint,instances,editor_.exposureEv())){
+                          focusPoint,focusRadius,instances,editor_.exposureEv())){
    std::cerr<<"The Vulkan frame loop reported a fatal error.\\n";break;}
  }
  graphics_.waitIdle();

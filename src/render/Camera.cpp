@@ -17,9 +17,19 @@ void Camera::updateDirection() {
   });
 }
 
+float Camera::focusDistanceForRadius(float radius) {
+  const float safeRadius = std::isfinite(radius) ? std::clamp(radius, 0.1F, 10000.0F) : 1.7320508F;
+  return std::clamp(safeRadius * 2.25F, 2.0F, 500.0F);
+}
+
+float Camera::minimumOrbitDistanceForRadius(float radius) {
+  const float safeRadius = std::isfinite(radius) ? std::clamp(radius, 0.1F, 10000.0F) : 1.7320508F;
+  return std::clamp(std::max(0.45F, safeRadius * 0.12F), 0.45F, 100.0F);
+}
+
 void Camera::update(GLFWwindow* window, float deltaSeconds, bool allowKeyboard,
                     bool allowViewportMouse, float scrollDelta,
-                    const glm::vec3& focusPoint) {
+                    const glm::vec3& focusPoint, float focusRadius) {
   if (!window) return;
 
   const float dt = std::clamp(deltaSeconds, 0.0F, 0.05F);
@@ -34,6 +44,9 @@ void Camera::update(GLFWwindow* window, float deltaSeconds, bool allowKeyboard,
 
   const bool focus = allowKeyboard && glfwGetKey(window, GLFW_KEY_F) == GLFW_PRESS;
   if (focus && !focusKeyWasDown_) {
+    focusRadius_ = std::isfinite(focusRadius)
+      ? std::clamp(focusRadius, 0.1F, 10000.0F) : 1.7320508F;
+    orbitDistance_ = focusDistanceForRadius(focusRadius_);
     target_ = focusPoint;
     position_ = target_ - front_ * orbitDistance_;
   }
@@ -131,13 +144,16 @@ void Camera::update(GLFWwindow* window, float deltaSeconds, bool allowKeyboard,
   }
 
   if (allowViewportMouse && std::abs(scrollDelta) > 0.0001F) {
+    // Bound trackpad spikes before applying exponential zoom.
+    const float boundedScroll = std::clamp(scrollDelta, -3.0F, 3.0F);
     if (dragMode_ == DragMode::FreeLook) {
-      const float dolly = scrollDelta * std::max(0.5F, orbitDistance_ * 0.12F);
+      const float dolly = boundedScroll * std::max(0.25F, orbitDistance_ * 0.05F);
       position_ += front_ * dolly;
       target_ = position_ + front_ * orbitDistance_;
     } else {
       orbitDistance_ = std::clamp(
-        orbitDistance_ * std::exp(-scrollDelta * 0.12F), 0.5F, 500.0F);
+        orbitDistance_ * std::exp(-boundedScroll * 0.09F),
+        minimumOrbitDistanceForRadius(focusRadius_), 500.0F);
       position_ = target_ - front_ * orbitDistance_;
     }
   }

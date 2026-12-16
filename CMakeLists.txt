@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RAGEEngine VERSION 0.13.0 LANGUAGES CXX)
+project(RAGEEngine VERSION 0.15.0 LANGUAGES CXX)
 include(CTest)
 option(RAGE_BUILD_EDITOR "Build the RAGE desktop editor" ON)
 option(RAGE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
@@ -116,6 +116,14 @@ if(BUILD_TESTING)
   target_compile_options(rage_ibl_tests PRIVATE /W4 /permissive-)
  endif()
  add_test(NAME rage_environment_ibl COMMAND rage_ibl_tests)
+
+ add_executable(rage_camera_tests tests/CameraTests.cpp src/render/Camera.cpp)
+ target_include_directories(rage_camera_tests PRIVATE src)
+ target_link_libraries(rage_camera_tests PRIVATE glfw glm::glm)
+ if(MSVC)
+  target_compile_options(rage_camera_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_camera_focus_and_zoom COMMAND rage_camera_tests)
 
  add_executable(rage_foundation_tests
   tests/EngineFoundationTests.cpp

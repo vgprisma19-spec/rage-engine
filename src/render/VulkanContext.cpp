@@ -2458,13 +2458,13 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
 
 bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized, float deltaSeconds,
                               bool viewportHovered, float viewportAspect, const glm::vec4& viewportRect,
-                              const glm::vec3& focusPoint, std::span<const RenderInstance> instances,
-                              float exposureEv) {
+                              const glm::vec3& focusPoint, float focusRadius,
+                              std::span<const RenderInstance> instances, float exposureEv) {
   if (!initialized_) return false;
   const ImGuiIO& io = ImGui::GetIO();
   const bool allowKeyboard = viewportHovered && !io.WantTextInput;
   camera_.update(window, deltaSeconds, allowKeyboard, viewportHovered,
-                 viewportHovered ? io.MouseWheel : 0.0F, focusPoint);
+                 viewportHovered ? io.MouseWheel : 0.0F, focusPoint, focusRadius);
 
   glm::vec3 lightDirection = instances.empty()
     ? glm::vec3(-0.4F, -1.0F, -0.3F)

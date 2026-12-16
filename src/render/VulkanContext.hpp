@@ -17,7 +17,7 @@ public:
  VulkanContext()=default;~VulkanContext();
  VulkanContext(const VulkanContext&)=delete;VulkanContext& operator=(const VulkanContext&)=delete;
  bool initialize(GLFWwindow* window);void beginEditorFrame();
- bool drawFrame(GLFWwindow* window,bool framebufferResized,float deltaSeconds,bool viewportHovered,float viewportAspect,const glm::vec4& viewportRect,const glm::vec3& focusPoint,std::span<const RenderInstance> instances,float exposureEv);
+ bool drawFrame(GLFWwindow* window,bool framebufferResized,float deltaSeconds,bool viewportHovered,float viewportAspect,const glm::vec4& viewportRect,const glm::vec3& focusPoint,float focusRadius,std::span<const RenderInstance> instances,float exposureEv);
  void waitIdle()const;void shutdown();
  [[nodiscard]]const std::string& deviceName()const{return deviceName_;}
  [[nodiscard]]const Camera& camera()const{return camera_;}
