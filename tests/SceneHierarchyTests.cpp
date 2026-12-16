@@ -78,7 +78,7 @@ int main() {
     requireNear(scene.worldPosition(childId), worldBeforeDelete,
                 "Deleting a parent must preserve the child's world transform.");
 
-    // Verify version-4 scene serialization keeps parent IDs and component values.
+    // Verify version-5 scene serialization keeps hierarchy, materials and rigid-body data.
     auto& secondParent = scene.createEntity("Serialization Parent", rage::EntityKind::Empty);
     const std::uint64_t secondParentId = secondParent.id;
     secondParent.transform.position = {-5.0F, 1.0F, 8.0F};
@@ -88,6 +88,12 @@ int main() {
     materialChild.material->roughness = 0.27F;
     materialChild.material->baseColor = {0.4F, 0.5F, 0.6F, 1.0F};
     const std::uint64_t materialChildId = materialChild.id;
+    materialChild.rigidBody.emplace();
+    materialChild.rigidBody->mass = 2.5F;
+    materialChild.rigidBody->radius = 0.75F;
+    materialChild.rigidBody->restitution = 0.4F;
+    materialChild.rigidBody->velocity = {1.0F, 2.0F, 3.0F};
+    materialChild.rigidBody->dynamic = false;
     require(scene.setParent(materialChildId, secondParentId, true),
             "Serialization test parent assignment should succeed.");
 
@@ -115,6 +121,16 @@ int main() {
     requireNear(loadedChild->material->baseColor,
                 glm::vec4(0.4F, 0.5F, 0.6F, 1.0F),
                 "Material base color must survive scene serialization.");
+    require(loadedChild->rigidBody.has_value(),
+            "Rigid Body component must survive scene serialization.");
+    require(near(loadedChild->rigidBody->mass, 2.5F) &&
+            near(loadedChild->rigidBody->radius, 0.75F) &&
+            near(loadedChild->rigidBody->restitution, 0.4F),
+            "Rigid Body parameters must survive scene serialization.");
+    requireNear(loadedChild->rigidBody->velocity, glm::vec3(1.0F, 2.0F, 3.0F),
+                "Rigid Body velocity must survive scene serialization.");
+    require(!loadedChild->rigidBody->dynamic,
+            "Rigid Body dynamic flag must survive scene serialization.");
 
     std::filesystem::remove(filePath);
     std::cout << "RAGE scene hierarchy/component tests passed.\n";
