@@ -3,11 +3,13 @@
 #include "core/JobSystem.hpp"
 #include "core/Time.hpp"
 #include "debug/Profiler.hpp"
+#include "debug/CrashReporter.hpp"
 #include "audio/AudioSystem.hpp"
 #include "physics/PhysicsWorld.hpp"
 #include "scripting/ScriptSystem.hpp"
 #include "platform/InputSystem.hpp"
 #include "resources/ResourceManager.hpp"
+#include <unordered_map>
 #include "platform/Window.hpp"
 #include "render/VulkanContext.hpp"
 #include "scene/Scene.hpp"
@@ -29,6 +31,8 @@ private:
  ScriptSystem scripts_;
  ResourceManager resources_;
  AudioSystem audio_;
+ CrashReporter crashReporter_;
+ std::unordered_map<std::uint64_t, PhysicsBodyHandle> physicsBodies_;
  Profiler profiler_;
  bool initialized_{false};
 };
